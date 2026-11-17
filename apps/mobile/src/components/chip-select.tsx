@@ -1,0 +1,65 @@
+import { Pressable, StyleSheet, View } from 'react-native';
+
+import { ThemedText } from '@/components/themed-text';
+import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+
+type ChipSelectProps = {
+  label?: string;
+  options: readonly string[];
+  selected: string[];
+  onChange: (selected: string[]) => void;
+};
+
+/** Multi-select as a row of toggleable chips. */
+export function ChipSelect({ label, options, selected, onChange }: ChipSelectProps) {
+  const theme = useTheme();
+
+  function toggle(option: string) {
+    onChange(
+      selected.includes(option) ? selected.filter((o) => o !== option) : [...selected, option],
+    );
+  }
+
+  return (
+    <View style={styles.wrapper}>
+      {label ? <ThemedText type="smallBold">{label}</ThemedText> : null}
+      <View style={styles.row}>
+        {options.map((option) => {
+          const on = selected.includes(option);
+          return (
+            <Pressable
+              key={option}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: on }}
+              onPress={() => toggle(option)}
+              style={[
+                styles.chip,
+                { backgroundColor: on ? theme.text : theme.backgroundElement },
+              ]}>
+              <ThemedText type="small" style={{ color: on ? theme.background : theme.text }}>
+                {option}
+              </ThemedText>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrapper: {
+    gap: Spacing.two,
+  },
+  row: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.two,
+  },
+  chip: {
+    paddingVertical: Spacing.one + Spacing.half,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Spacing.five,
+  },
+});

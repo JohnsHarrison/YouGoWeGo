@@ -1,0 +1,74 @@
+import { type Session } from '@supabase/supabase-js';
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from 'react';
+
+import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import type { Profile } from '@/lib/types';
+
+type AuthState = {
+  session: Session | null;
+  /** The signed-in user's profile row: role and approval status gate the routes. */
+  profile: Profile | null;
+  /** True while the stored session (and its profile) is being restored on launch. */
+  loading: boolean;
+  /** Re-reads the profile after onboarding steps change role or approval status. */
+  refreshProfile: () => Promise<void>;
+};
+
+const AuthContext = createContext<AuthState>({
+  session: null,
+  profile: null,
+  loading: false,
+  refreshProfile: async () => {},
+});
+
+async function fetchProfile(userId: string) {
+  const { data } = await supabase
+    .from('profiles')
+    .select('id, role, approval_status, display_name, review_note')
+    .eq('id', userId)
+    .maybeSingle();
+  return (data as Profile | null) ?? null;
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [loading, setLoading] = useState(isSupabaseConfigured);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+
+    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      // Don't await Supabase calls inside this callback; it can deadlock the client.
+      setTimeout(async () => {
+        setProfile(nextSession ? await fetchProfile(nextSession.user.id) : null);
+        setLoading(false);
+      }, 0);
+    });
+
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  const userId = session?.user.id;
+  const refreshProfile = useCallback(async () => {
+    if (userId) setProfile(await fetchProfile(userId));
+  }, [userId]);
+
+  return (
+    <AuthContext.Provider value={{ session, profile, loading, refreshProfile }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  return useContext(AuthContext);
+}

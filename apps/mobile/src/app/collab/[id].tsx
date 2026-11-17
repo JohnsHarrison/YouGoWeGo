@@ -1,0 +1,470 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { type ReactNode, useState } from 'react';
+import { Linking, Platform, StyleSheet, View } from 'react-native';
+
+import { Button } from '@/components/button';
+import { Card } from '@/components/card';
+import { LoadView } from '@/components/load-view';
+import { Message } from '@/components/message';
+import { Screen } from '@/components/screen';
+import { Section } from '@/components/section';
+import { TermsCard } from '@/components/terms-card';
+import { TextField } from '@/components/text-field';
+import { ThemedText } from '@/components/themed-text';
+import { VideoUpload } from '@/components/video-upload';
+import { Spacing } from '@/constants/theme';
+import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
+import {
+  addDays,
+  formatDate,
+  formatMoney,
+  isIsoDate,
+  nextStepText,
+  STATUS_LABELS,
+  todayIso,
+} from '@/lib/collab-status';
+import { loadNames } from '@/lib/queries';
+import { rpc, supabase } from '@/lib/supabase';
+import type { Collab, ContentTerms, UserRole, Video } from '@/lib/types';
+import { VIDEO_BUCKET } from '@/lib/video-common';
+import { useAuth } from '@/providers/auth-provider';
+
+type CollabData = {
+  collab: Collab;
+  terms: ContentTerms;
+  acceptances: { user_id: string; accepted_at: string }[];
+  videos: Video[];
+  names: Record<string, string>;
+  /** The other side's contact details; only readable once the offer is accepted. */
+  contact: { email: string | null; phone: string | null } | null;
+};
+
+/** One collab, start to finish (PRD 5.5): details, status, and the next action. */
+export default function CollabScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { profile } = useAuth();
+  const role = profile!.role!;
+
+  const { state, reload } = useLoad<CollabData>(async () => {
+    const collab = unwrap(
+      await supabase.from('collabs').select('*').eq('id', id).single(),
+    ) as Collab;
+    const otherId = role === 'creator' ? collab.restaurant_id : collab.creator_id;
+    const [terms, acceptances, videos, names, contact] = await Promise.all([
+      supabase.from('content_terms').select('*').eq('version', collab.terms_version).single(),
+      supabase.from('collab_terms_acceptances').select('user_id, accepted_at').eq('collab_id', id),
+      supabase.from('videos').select('*').eq('collab_id', id).order('version'),
+      loadNames([collab.restaurant_id, collab.creator_id]),
+      supabase.from('contact_details').select('email, phone').eq('user_id', otherId).maybeSingle(),
+    ]);
+    return {
+      collab,
+      terms: unwrap(terms) as ContentTerms,
+      acceptances: unwrap(acceptances) ?? [],
+      videos: unwrap(videos) as Video[],
+      names,
+      contact: role === 'admin' ? null : unwrap(contact),
+    };
+  }, [id]);
+
+  return (
+    <Screen variant="stack">
+      <LoadView state={state}>
+        {(data) => <CollabDetails data={data} role={role} reload={reload} />}
+      </LoadView>
+    </Screen>
+  );
+}
+
+function CollabDetails({
+  data,
+  role,
+  reload,
+}: {
+  data: CollabData;
+  role: UserRole;
+  reload: () => void;
+}) {
+  const { collab, terms, acceptances, videos, names, contact } = data;
+  const otherId = role === 'creator' ? collab.restaurant_id : collab.creator_id;
+  const title =
+    role === 'admin'
+      ? `${names[collab.restaurant_id]} × ${names[collab.creator_id]}`
+      : names[otherId];
+
+  return (
+    <>
+      <View style={styles.header}>
+        <ThemedText type="subtitle">{title}</ThemedText>
+        <ThemedText themeColor="textSecondary">
+          Tier {collab.tier} · {STATUS_LABELS[collab.status]}
+        </ThemedText>
+        <ThemedText type="smallBold">{nextStepText(collab, role)}</ThemedText>
+        {role !== 'admin' ? (
+          <Button
+            label="View their profile"
+            variant="secondary"
+            onPress={() => router.push(`/account/${otherId}`)}
+          />
+        ) : null}
+      </View>
+
+      <Actions collab={collab} terms={terms} role={role} reload={reload} />
+
+      {collab.revision_note ? (
+        <Section title="Revision note">
+          <Card>
+            <ThemedText type="small">{collab.revision_note}</ThemedText>
+          </Card>
+        </Section>
+      ) : null}
+      {collab.close_reason ? (
+        <Section title="Closed because">
+          <Card>
+            <ThemedText type="small">{collab.close_reason}</ThemedText>
+          </Card>
+        </Section>
+      ) : null}
+
+      {videos.length ? (
+        <Section title="Videos">
+          {videos.map((v) => (
+            <VideoRow key={v.id} video={v} collab={collab} role={role} />
+          ))}
+        </Section>
+      ) : null}
+
+      <Section title={`Comp menu: ${collab.comp_menu_name}`}>
+        <Card>
+          {collab.comp_items.map((item, i) => (
+            <View key={i} style={styles.itemRow}>
+              <ThemedText type="small">{item.name}</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                {formatMoney(item.retail_value_cents)}
+              </ThemedText>
+            </View>
+          ))}
+          <View style={styles.itemRow}>
+            <ThemedText type="smallBold">Total retail value</ThemedText>
+            <ThemedText type="smallBold">{formatMoney(collab.comp_total_cents)}</ThemedText>
+          </View>
+          {collab.comp_notes ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              {collab.comp_notes}
+            </ThemedText>
+          ) : null}
+        </Card>
+      </Section>
+
+      <Section title="Dates">
+        <Card>
+          <ThemedText type="small">
+            Visit window: {formatDate(collab.visit_window_start)} – {formatDate(collab.visit_window_end)}
+          </ThemedText>
+          {collab.visit_date ? (
+            <ThemedText type="small">Visit: {formatDate(collab.visit_date)}</ThemedText>
+          ) : null}
+          <ThemedText type="small">
+            Video due: {formatDate(collab.delivery_deadline)}
+            {collab.deadline_extended ? ' (extended)' : ''}
+          </ThemedText>
+        </Card>
+      </Section>
+
+      {contact ? (
+        <Section title="Contact">
+          <Card>
+            <ThemedText type="small">{contact.email ?? '—'}</ThemedText>
+            {contact.phone ? <ThemedText type="small">{contact.phone}</ThemedText> : null}
+          </Card>
+        </Section>
+      ) : null}
+
+      <Section title="Content terms">
+        <TermsCard terms={terms} />
+        {acceptances.map((a) => (
+          <ThemedText key={a.user_id} type="small" themeColor="textSecondary">
+            Accepted by {names[a.user_id]} on {formatDate(a.accepted_at)}
+          </ThemedText>
+        ))}
+      </Section>
+
+      {collab.creator_post_url ? (
+        <Section title="Creator's post">
+          <ThemedText type="linkPrimary" onPress={() => Linking.openURL(collab.creator_post_url!)}>
+            {collab.creator_post_url}
+          </ThemedText>
+        </Section>
+      ) : null}
+    </>
+  );
+}
+
+function VideoRow({ video, collab, role }: { video: Video; collab: Collab; role: UserRole }) {
+  const [message, setMessage] = useState<string | null>(null);
+  // The restaurant can watch to review; the full file is theirs to download once approved.
+  const canDownload = collab.status === 'approved' || role !== 'restaurant';
+
+  async function open(download: boolean) {
+    setMessage(null);
+    const { data, error } = await supabase.storage
+      .from(VIDEO_BUCKET)
+      .createSignedUrl(video.storage_path, 60 * 60, {
+        download: download ? (video.file_name ?? true) : false,
+      });
+    if (error) return setMessage(error.message);
+    if (Platform.OS === 'web') window.open(data.signedUrl, '_blank');
+    else Linking.openURL(data.signedUrl);
+  }
+
+  return (
+    <Card>
+      <ThemedText type="smallBold">
+        Version {video.version}
+      </ThemedText>
+      <ThemedText type="small" themeColor="textSecondary">
+        {video.file_name ?? 'video'} · uploaded {formatDate(video.created_at)}
+      </ThemedText>
+      <Button label="Watch" variant="secondary" onPress={() => open(false)} />
+      {canDownload ? (
+        <Button label="Download full quality" variant="secondary" onPress={() => open(true)} />
+      ) : null}
+      {message ? <Message>{message}</Message> : null}
+    </Card>
+  );
+}
+
+/** The buttons for whatever this side can do next, given the collab's status. */
+function Actions({
+  collab,
+  terms,
+  role,
+  reload,
+}: {
+  collab: Collab;
+  terms: ContentTerms;
+  role: UserRole;
+  reload: () => void;
+}) {
+  const today = todayIso();
+  const [visitDate, setVisitDate] = useState(
+    collab.visit_window_start > today ? collab.visit_window_start : today,
+  );
+  const [agreed, setAgreed] = useState(false);
+  const [note, setNote] = useState('');
+  const [newDeadline, setNewDeadline] = useState(addDays(collab.delivery_deadline, 7));
+  const [postUrl, setPostUrl] = useState(collab.creator_post_url ?? '');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function act(name: string, args: Record<string, unknown>) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await rpc(name, { collab: collab.id, ...args });
+      setNote('');
+      reload();
+    } catch (error) {
+      setMessage(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const isCreator = role === 'creator';
+  const isRestaurant = role === 'restaurant';
+  const overdue = collab.delivery_deadline < today;
+  const content: ReactNode[] = [];
+
+  if (collab.status === 'offered' && isCreator) {
+    content.push(
+      <Card key="accept">
+        <ThemedText type="smallBold">Accept this offer</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">
+          Read the menu and content terms below. If you accept, pick when you&apos;ll visit.
+        </ThemedText>
+        <TextField
+          label={`Visit date (${formatDate(collab.visit_window_start)} – ${formatDate(collab.visit_window_end)})`}
+          placeholder="YYYY-MM-DD"
+          value={visitDate}
+          onChangeText={setVisitDate}
+        />
+        <Button
+          label={agreed ? `✓ You accept the content terms (v${terms.version})` : 'I accept the content terms below'}
+          variant={agreed ? 'primary' : 'secondary'}
+          onPress={() => setAgreed((a) => !a)}
+        />
+        <Button
+          label="Accept and book"
+          disabled={busy || !agreed || !isIsoDate(visitDate)}
+          onPress={() =>
+            act('respond_to_offer', {
+              accept: true,
+              chosen_visit_date: visitDate,
+              accepted_terms_version: terms.version,
+            })
+          }
+        />
+        <Button
+          label="Decline"
+          variant="secondary"
+          disabled={busy}
+          onPress={() => act('respond_to_offer', { accept: false })}
+        />
+      </Card>,
+    );
+  }
+
+  if (collab.status === 'offered' && isRestaurant) {
+    content.push(
+      <Button
+        key="withdraw"
+        label="Withdraw offer"
+        variant="secondary"
+        disabled={busy}
+        onPress={() => act('cancel_collab', { reason: 'Offer withdrawn' })}
+      />,
+    );
+  }
+
+  if (collab.status === 'booked') {
+    if (isRestaurant && collab.visit_date && collab.visit_date <= today) {
+      content.push(
+        <Card key="visit">
+          <ThemedText type="smallBold">Did they come in?</ThemedText>
+          <Button
+            label="Yes, they visited"
+            disabled={busy}
+            onPress={() => act('confirm_visit', { showed_up: true })}
+          />
+          <Button
+            label="No-show"
+            variant="secondary"
+            disabled={busy}
+            onPress={() => act('confirm_visit', { showed_up: false })}
+          />
+        </Card>,
+      );
+    }
+    if (role !== 'admin') {
+      content.push(
+        <Button
+          key="cancel"
+          label="Cancel this visit"
+          variant="secondary"
+          disabled={busy}
+          onPress={() => act('cancel_collab', { reason: `Cancelled by the ${role}` })}
+        />,
+      );
+    }
+  }
+
+  if ((collab.status === 'visited' || collab.status === 'revision_requested') && isCreator) {
+    content.push(<VideoUpload key="upload" collabId={collab.id} onDelivered={reload} />);
+  }
+
+  if ((collab.status === 'visited' || collab.status === 'revision_requested') && isRestaurant && overdue) {
+    content.push(
+      <Card key="overdue">
+        <ThemedText type="smallBold">The video is overdue</ThemedText>
+        {!collab.deadline_extended ? (
+          <>
+            <TextField
+              label="New deadline (you can extend once)"
+              placeholder="YYYY-MM-DD"
+              value={newDeadline}
+              onChangeText={setNewDeadline}
+            />
+            <Button
+              label="Extend deadline"
+              disabled={busy || !isIsoDate(newDeadline)}
+              onPress={() => act('extend_deadline', { new_deadline: newDeadline })}
+            />
+          </>
+        ) : null}
+        <Button
+          label="Close collab"
+          variant="secondary"
+          disabled={busy}
+          onPress={() => act('close_overdue', {})}
+        />
+      </Card>,
+    );
+  }
+
+  if (collab.status === 'delivered' && isRestaurant) {
+    const canRevise = collab.revision_count === 0;
+    content.push(
+      <Card key="review">
+        <ThemedText type="smallBold">Review the video</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">
+          {canRevise
+            ? 'Watch it below. Approve it, or request one revision with a note.'
+            : 'This is the revised video. Approve it, or decline and close the collab.'}
+        </ThemedText>
+        <Button
+          label="Approve"
+          disabled={busy}
+          onPress={() => act('review_video', { decision: 'approve' })}
+        />
+        <TextField
+          placeholder={canRevise ? 'What should change?' : 'Why are you declining? (shared with the admin)'}
+          multiline
+          value={note}
+          onChangeText={setNote}
+        />
+        <Button
+          label={canRevise ? 'Request revision' : 'Decline and close'}
+          variant="secondary"
+          disabled={busy || !note.trim()}
+          onPress={() =>
+            act('review_video', { decision: canRevise ? 'revise' : 'close', note: note.trim() })
+          }
+        />
+      </Card>,
+    );
+  }
+
+  if (collab.status === 'approved' && isCreator) {
+    content.push(
+      <Card key="post">
+        <ThemedText type="smallBold">Posted it yourself? (optional)</ThemedText>
+        <TextField
+          placeholder="Link to your post"
+          autoCapitalize="none"
+          keyboardType="url"
+          value={postUrl}
+          onChangeText={setPostUrl}
+        />
+        <Button
+          label="Save link"
+          variant="secondary"
+          disabled={busy}
+          onPress={() => act('set_creator_post_url', { url: postUrl })}
+        />
+      </Card>,
+    );
+  }
+
+  if (content.length === 0 && !message) return null;
+  return (
+    <View style={styles.actions}>
+      {content}
+      {message ? <Message>{message}</Message> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: {
+    gap: Spacing.two,
+  },
+  actions: {
+    gap: Spacing.three,
+  },
+  itemRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+});

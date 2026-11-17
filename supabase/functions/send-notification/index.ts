@@ -1,0 +1,91 @@
+// Emails one row from public.notifications (PRD 5.9).
+//
+// Wire it up with a Database Webhook in the Supabase dashboard:
+//   table public.notifications, event INSERT, type "Supabase Edge Functions",
+//   function send-notification, with an HTTP header `x-webhook-secret: <WEBHOOK_SECRET>`.
+//
+// Secrets (supabase secrets set ...): RESEND_API_KEY, EMAIL_FROM, WEBHOOK_SECRET, APP_URL.
+// SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided automatically.
+
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+type NotificationRow = {
+  id: number;
+  user_id: string;
+  kind: string;
+  collab_id: string | null;
+};
+
+const supabase = createClient(
+  Deno.env.get('SUPABASE_URL')!,
+  Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+);
+
+const APP_URL = Deno.env.get('APP_URL') ?? '';
+
+// Subject and one line of body text for each kind of notification.
+const MESSAGES: Record<string, { subject: string; body: string }> = {
+  account_submitted: { subject: 'New account waiting for approval', body: 'Someone submitted their profile for review.' },
+  account_approved: { subject: "You're approved", body: 'Your profile was approved. You can start collaborating.' },
+  account_rejected: { subject: 'Your profile needs changes', body: 'Your profile was not approved yet. Open the app to see the note and resubmit.' },
+  paired: { subject: 'You have a new match', body: "You've been paired for a collab. Open the app to see who." },
+  offer_received: { subject: 'New collab offer', body: 'A restaurant sent you a collab offer. Review the menu and terms in the app.' },
+  offer_accepted: { subject: 'Your offer was accepted', body: 'The creator accepted your offer and picked a visit date.' },
+  offer_declined: { subject: 'Your offer was declined', body: 'The creator declined your offer.' },
+  collab_cancelled: { subject: 'A collab was cancelled', body: 'A collab you were part of was cancelled.' },
+  visit_confirmed: { subject: 'Visit confirmed: your video is due', body: 'The restaurant confirmed your visit. Upload your video in the app by the deadline.' },
+  marked_no_show: { subject: 'Visit marked as missed', body: 'A visit was marked as a no-show.' },
+  video_delivered: { subject: 'Your video is ready to review', body: 'The creator delivered the video. Approve it or request one revision.' },
+  revision_requested: { subject: 'Revision requested', body: 'The restaurant asked for a revision. See their note in the app.' },
+  video_approved: { subject: 'Your video was approved', body: 'The restaurant approved your video. Nice work.' },
+  collab_closed: { subject: 'A collab was closed', body: 'The restaurant declined the revised video and closed the collab.' },
+  deadline_extended: { subject: 'Deadline extended', body: 'The restaurant gave you more time to deliver the video.' },
+  collab_expired: { subject: 'A collab was closed as overdue', body: 'The video was not delivered by the deadline, so the collab was closed.' },
+};
+
+Deno.serve(async (req) => {
+  const secret = Deno.env.get('WEBHOOK_SECRET');
+  if (!secret || req.headers.get('x-webhook-secret') !== secret) {
+    return new Response('Unauthorized', { status: 401 });
+  }
+
+  const payload = await req.json();
+  const row = payload.record as NotificationRow | undefined;
+  if (payload.type !== 'INSERT' || !row) return new Response('Ignored');
+
+  const message = MESSAGES[row.kind] ?? { subject: 'Update on your collab', body: 'Something changed. Open the app to see.' };
+
+  const { data: contact } = await supabase
+    .from('contact_details')
+    .select('email')
+    .eq('user_id', row.user_id)
+    .single();
+
+  let error: string | null = null;
+  if (!contact?.email) {
+    error = 'No email on file';
+  } else {
+    const link = APP_URL && row.collab_id ? `${APP_URL}/collab/${row.collab_id}` : APP_URL;
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${Deno.env.get('RESEND_API_KEY')}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: Deno.env.get('EMAIL_FROM'),
+        to: contact.email,
+        subject: message.subject,
+        html: `<p>${message.body}</p>${link ? `<p><a href="${link}">Open the app</a></p>` : ''}`,
+      }),
+    });
+    if (!response.ok) error = `Resend ${response.status}: ${await response.text()}`;
+  }
+
+  await supabase
+    .from('notifications')
+    .update(error ? { email_error: error } : { emailed_at: new Date().toISOString() })
+    .eq('id', row.id);
+
+  return new Response(error ?? 'Sent', { status: error ? 500 : 200 });
+});

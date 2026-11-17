@@ -1,0 +1,10 @@
+{
+  "name": "yougowego",
+  "private": true,
+  "scripts": {
+    "app": "npm --prefix apps/mobile run start",
+    "app:web": "npm --prefix apps/mobile run web",
+    "typecheck": "cd apps/mobile && npx tsc --noEmit",
+    "lint": "npm --prefix apps/mobile run lint"
+  }
+}

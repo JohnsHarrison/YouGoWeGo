@@ -1,0 +1,265 @@
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { Button } from '@/components/button';
+import { Card } from '@/components/card';
+import { ChipSelect } from '@/components/chip-select';
+import { LoadView } from '@/components/load-view';
+import { Message } from '@/components/message';
+import { Section } from '@/components/section';
+import { TextField } from '@/components/text-field';
+import { ThemedText } from '@/components/themed-text';
+import { Spacing } from '@/constants/theme';
+import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
+import { CUISINES, PLATFORMS } from '@/lib/options';
+import { supabase } from '@/lib/supabase';
+import type { CreatorPlatform, CreatorProfile, PortfolioSample } from '@/lib/types';
+import { useAuth } from '@/providers/auth-provider';
+
+export const MIN_SAMPLES = 3;
+
+type PlatformDraft = { platform: string; handle: string; followers: string };
+type SampleDraft = { url: string; caption: string };
+
+type FormData = {
+  displayName: string;
+  profile: CreatorProfile | null;
+  platforms: CreatorPlatform[];
+  samples: PortfolioSample[];
+};
+
+/** Creator profile (PRD 5.1). Loads the saved profile, edits it, and saves everything. */
+export function CreatorProfileForm({ onSaved }: { onSaved?: () => void }) {
+  const { session } = useAuth();
+  const userId = session!.user.id;
+
+  const { state } = useLoad<FormData>(async () => {
+    const [profile, creator, platforms, samples] = await Promise.all([
+      supabase.from('profiles').select('display_name').eq('id', userId).single(),
+      supabase.from('creator_profiles').select('*').eq('user_id', userId).maybeSingle(),
+      supabase.from('creator_platforms').select('*').eq('creator_id', userId),
+      supabase.from('portfolio_samples').select('*').eq('creator_id', userId).order('created_at'),
+    ]);
+    return {
+      displayName: unwrap(profile).display_name ?? '',
+      profile: unwrap(creator),
+      platforms: unwrap(platforms),
+      samples: unwrap(samples),
+    };
+  }, [userId]);
+
+  return (
+    <LoadView state={state}>
+      {(data) => <Form userId={userId} initial={data} onSaved={onSaved} />}
+    </LoadView>
+  );
+}
+
+function Form({
+  userId,
+  initial,
+  onSaved,
+}: {
+  userId: string;
+  initial: FormData;
+  onSaved?: () => void;
+}) {
+  const p = initial.profile;
+  const [displayName, setDisplayName] = useState(initial.displayName);
+  const [cuisines, setCuisines] = useState<string[]>(p?.cuisines ?? []);
+  const [cuisineNotes, setCuisineNotes] = useState(p?.cuisine_notes ?? '');
+  const [city, setCity] = useState(p?.city ?? '');
+  const [availability, setAvailability] = useState(p?.availability ?? '');
+  const [bio, setBio] = useState(p?.bio ?? '');
+  const [platforms, setPlatforms] = useState<PlatformDraft[]>(
+    initial.platforms.length > 0
+      ? initial.platforms.map((x) => ({
+          platform: x.platform,
+          handle: x.handle,
+          followers: x.follower_count?.toString() ?? '',
+        }))
+      : [{ platform: 'TikTok', handle: '', followers: '' }],
+  );
+  const [samples, setSamples] = useState<SampleDraft[]>(() => {
+    const saved = initial.samples.map((s) => ({ url: s.url, caption: s.caption ?? '' }));
+    while (saved.length < MIN_SAMPLES) saved.push({ url: '', caption: '' });
+    return saved;
+  });
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  function updatePlatform(index: number, change: Partial<PlatformDraft>) {
+    setPlatforms((list) => list.map((x, i) => (i === index ? { ...x, ...change } : x)));
+  }
+
+  function updateSample(index: number, change: Partial<SampleDraft>) {
+    setSamples((list) => list.map((x, i) => (i === index ? { ...x, ...change } : x)));
+  }
+
+  async function save() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const filledPlatforms = platforms.filter((x) => x.handle.trim());
+      const filledSamples = samples.filter((s) => s.url.trim());
+      const platformNames = filledPlatforms.map((x) => x.platform);
+      if (new Set(platformNames).size !== platformNames.length) {
+        throw new Error('Each platform can only be listed once.');
+      }
+
+      unwrap(
+        await supabase
+          .from('profiles')
+          .update({ display_name: displayName.trim() || null })
+          .eq('id', userId),
+      );
+      unwrap(
+        await supabase.from('creator_profiles').upsert({
+          user_id: userId,
+          cuisines,
+          cuisine_notes: cuisineNotes.trim() || null,
+          city: city.trim() || null,
+          availability: availability.trim() || null,
+          bio: bio.trim() || null,
+          updated_at: new Date().toISOString(),
+        }),
+      );
+
+      // Platforms and samples are small lists: replace them wholesale.
+      unwrap(await supabase.from('creator_platforms').delete().eq('creator_id', userId));
+      if (filledPlatforms.length > 0) {
+        unwrap(
+          await supabase.from('creator_platforms').insert(
+            filledPlatforms.map((x) => ({
+              creator_id: userId,
+              platform: x.platform,
+              handle: x.handle.trim(),
+              follower_count: x.followers.trim() ? Number(x.followers.replace(/\D/g, '')) : null,
+            })),
+          ),
+        );
+      }
+      unwrap(await supabase.from('portfolio_samples').delete().eq('creator_id', userId));
+      if (filledSamples.length > 0) {
+        unwrap(
+          await supabase.from('portfolio_samples').insert(
+            filledSamples.map((s) => ({
+              creator_id: userId,
+              url: s.url.trim(),
+              caption: s.caption.trim() || null,
+            })),
+          ),
+        );
+      }
+      setMessage('Saved.');
+      onSaved?.();
+    } catch (error) {
+      setMessage(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <View style={styles.form}>
+      <TextField label="Your name" value={displayName} onChangeText={setDisplayName} />
+
+      <Section title="Food you love">
+        <ChipSelect options={CUISINES} selected={cuisines} onChange={setCuisines} />
+        <TextField
+          placeholder="Anything else? (e.g. hole-in-the-wall tacos, natural wine)"
+          value={cuisineNotes}
+          onChangeText={setCuisineNotes}
+        />
+      </Section>
+
+      <Section title="Where you post">
+        {platforms.map((x, i) => (
+          <Card key={i}>
+            <ChipSelect
+              options={PLATFORMS}
+              selected={[x.platform]}
+              onChange={(next) => {
+                const picked = next.find((n) => n !== x.platform);
+                if (picked) updatePlatform(i, { platform: picked });
+              }}
+            />
+            <TextField
+              placeholder="@handle"
+              autoCapitalize="none"
+              value={x.handle}
+              onChangeText={(handle) => updatePlatform(i, { handle })}
+            />
+            <TextField
+              placeholder="Followers (optional)"
+              keyboardType="number-pad"
+              value={x.followers}
+              onChangeText={(followers) => updatePlatform(i, { followers })}
+            />
+            {platforms.length > 1 ? (
+              <Button
+                label="Remove"
+                variant="secondary"
+                onPress={() => setPlatforms((list) => list.filter((_, j) => j !== i))}
+              />
+            ) : null}
+          </Card>
+        ))}
+        <Button
+          label="Add a platform"
+          variant="secondary"
+          onPress={() =>
+            setPlatforms((list) => [...list, { platform: 'Instagram', handle: '', followers: '' }])
+          }
+        />
+      </Section>
+
+      <Section title={`Past work (at least ${MIN_SAMPLES})`}>
+        <ThemedText type="small" themeColor="textSecondary">
+          Links to videos you&apos;re proud of. Restaurants review these before sending an offer.
+        </ThemedText>
+        {samples.map((s, i) => (
+          <Card key={i}>
+            <TextField
+              placeholder="https://www.tiktok.com/@you/video/…"
+              autoCapitalize="none"
+              keyboardType="url"
+              value={s.url}
+              onChangeText={(url) => updateSample(i, { url })}
+            />
+            <TextField
+              placeholder="What is it? (optional)"
+              value={s.caption}
+              onChangeText={(caption) => updateSample(i, { caption })}
+            />
+          </Card>
+        ))}
+        <Button
+          label="Add another"
+          variant="secondary"
+          onPress={() => setSamples((list) => [...list, { url: '', caption: '' }])}
+        />
+      </Section>
+
+      <Section title="Where and when">
+        <TextField label="City or area" placeholder="Austin, TX" value={city} onChangeText={setCity} />
+        <TextField
+          label="General availability"
+          placeholder="Weeknights after 6, weekends anytime"
+          value={availability}
+          onChangeText={setAvailability}
+        />
+        <TextField label="About you (optional)" multiline value={bio} onChangeText={setBio} />
+      </Section>
+
+      {message ? <Message>{message}</Message> : null}
+      <Button label={busy ? 'Saving…' : 'Save profile'} disabled={busy} onPress={save} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  form: {
+    gap: Spacing.four,
+  },
+});

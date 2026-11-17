@@ -1,0 +1,171 @@
+import { router } from 'expo-router';
+import { useState } from 'react';
+
+import { Button } from '@/components/button';
+import { Card } from '@/components/card';
+import { ChipSelect } from '@/components/chip-select';
+import { CollabCard } from '@/components/collab-card';
+import { LoadView } from '@/components/load-view';
+import { Message } from '@/components/message';
+import { Screen } from '@/components/screen';
+import { Section } from '@/components/section';
+import { ThemedText } from '@/components/themed-text';
+import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
+import { isEnded } from '@/lib/collab-status';
+import { loadCollabs, loadNames } from '@/lib/queries';
+import { rpc, supabase } from '@/lib/supabase';
+import type { Profile } from '@/lib/types';
+
+type AccountRow = Profile & { submitted_at: string | null };
+
+/** Simple admin view (PRD 4): approvals, manual pairing (roadmap Phase 1), all collabs. */
+export function AdminHome() {
+  const { state, reload } = useLoad(async () => {
+    const [accounts, collabs] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('id, role, approval_status, display_name, review_note, submitted_at')
+        .in('role', ['creator', 'restaurant'])
+        .order('submitted_at', { ascending: true }),
+      loadCollabs(100),
+    ]);
+    const rows = unwrap(accounts) as AccountRow[];
+    const names = await loadNames(collabs.flatMap((c) => [c.restaurant_id, c.creator_id]));
+    return { accounts: rows, collabs, names };
+  });
+
+  return (
+    <Screen title="Admin">
+      <LoadView state={state}>
+        {({ accounts, collabs, names }) => {
+          const pending = accounts.filter((a) => a.approval_status === 'pending');
+          const approved = accounts.filter((a) => a.approval_status === 'approved');
+          // Collabs that ended badly, for follow-up.
+          const flagged = collabs.filter((c) => ['no_show', 'closed', 'expired'].includes(c.status));
+
+          return (
+            <>
+              <Section title={`Waiting for approval (${pending.length})`}>
+                {pending.length === 0 ? <Message>All caught up.</Message> : null}
+                {pending.map((a) => (
+                  <Card key={a.id}>
+                    <ThemedText type="smallBold">{a.display_name ?? 'Unnamed'}</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {a.role === 'creator' ? 'Creator' : 'Restaurant'}
+                    </ThemedText>
+                    <Button
+                      label="Review profile"
+                      onPress={() => router.push(`/account/${a.id}`)}
+                    />
+                  </Card>
+                ))}
+              </Section>
+
+              <PairForm
+                restaurants={approved.filter((a) => a.role === 'restaurant')}
+                creators={approved.filter((a) => a.role === 'creator')}
+                onPaired={reload}
+              />
+
+              {flagged.length ? (
+                <Section title="Needs a look">
+                  {flagged.map((c) => (
+                    <CollabCard
+                      key={c.id}
+                      collab={c}
+                      role="admin"
+                      otherName={`${names[c.restaurant_id]} × ${names[c.creator_id]}`}
+                    />
+                  ))}
+                </Section>
+              ) : null}
+
+              <Section title="Active collabs">
+                {collabs.filter((c) => !isEnded(c.status)).length === 0 ? (
+                  <Message>None yet.</Message>
+                ) : null}
+                {collabs
+                  .filter((c) => !isEnded(c.status))
+                  .map((c) => (
+                    <CollabCard
+                      key={c.id}
+                      collab={c}
+                      role="admin"
+                      otherName={`${names[c.restaurant_id]} × ${names[c.creator_id]}`}
+                    />
+                  ))}
+              </Section>
+            </>
+          );
+        }}
+      </LoadView>
+    </Screen>
+  );
+}
+
+function PairForm({
+  restaurants,
+  creators,
+  onPaired,
+}: {
+  restaurants: AccountRow[];
+  creators: AccountRow[];
+  onPaired: () => void;
+}) {
+  const [restaurant, setRestaurant] = useState<string | null>(null);
+  const [creator, setCreator] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const label = (a: AccountRow) => `${a.display_name ?? 'Unnamed'} · ${a.id.slice(0, 4)}`;
+  const byLabel = (list: AccountRow[], text: string) => list.find((a) => label(a) === text)?.id;
+  const pick = (list: AccountRow[], set: (id: string | null) => void, current: string | null) =>
+    (next: string[]) => {
+      const picked = next.find((n) => byLabel(list, n) !== current);
+      set(picked ? byLabel(list, picked) ?? null : null);
+    };
+
+  async function pair() {
+    setMessage(null);
+    try {
+      await rpc('admin_create_pair', { restaurant, creator });
+      setMessage('Paired. Both sides were notified.');
+      setRestaurant(null);
+      setCreator(null);
+      onPaired();
+    } catch (error) {
+      setMessage(errorMessage(error));
+    }
+  }
+
+  return (
+    <Section title="Pair a restaurant with a creator">
+      {restaurants.length === 0 || creators.length === 0 ? (
+        <Message>Approve at least one restaurant and one creator first.</Message>
+      ) : (
+        <Card>
+          <ChipSelect
+            label="Restaurant"
+            options={restaurants.map(label)}
+            selected={restaurants.filter((a) => a.id === restaurant).map(label)}
+            onChange={pick(restaurants, setRestaurant, restaurant)}
+          />
+          <ChipSelect
+            label="Creator"
+            options={creators.map(label)}
+            selected={creators.filter((a) => a.id === creator).map(label)}
+            onChange={pick(creators, setCreator, creator)}
+          />
+          {creator ? (
+            <Button
+              label="View creator's profile"
+              variant="secondary"
+              onPress={() => router.push(`/account/${creator}`)}
+            />
+          ) : null}
+          <Button label="Pair them" disabled={!restaurant || !creator} onPress={pair} />
+        </Card>
+      )}
+      {message ? <Message>{message}</Message> : null}
+    </Section>
+  );
+}
