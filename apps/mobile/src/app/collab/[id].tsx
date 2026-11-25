@@ -18,11 +18,13 @@ import {
   addDays,
   formatDate,
   formatMoney,
-  isIsoDate,
+  DATE_PLACEHOLDER,
+  parseDate,
   nextStepText,
   STATUS_LABELS,
   todayIso,
 } from '@/lib/collab-status';
+import { isWebUrl, openUserLink } from '@/lib/links';
 import { loadNames } from '@/lib/queries';
 import { rpc, supabase } from '@/lib/supabase';
 import type { Collab, ContentTerms, UserRole, Video } from '@/lib/types';
@@ -191,7 +193,7 @@ function CollabDetails({
 
       {collab.creator_post_url ? (
         <Section title="Creator's post">
-          <ThemedText type="linkPrimary" onPress={() => Linking.openURL(collab.creator_post_url!)}>
+          <ThemedText type="linkPrimary" onPress={() => openUserLink(collab.creator_post_url!)}>
             {collab.creator_post_url}
           </ThemedText>
         </Section>
@@ -207,15 +209,25 @@ function VideoRow({ video, collab, role }: { video: Video; collab: Collab; role:
 
   async function open(download: boolean) {
     setMessage(null);
+    // On web, open the tab during the tap: browsers block window.open after an await.
+    const tab = Platform.OS === 'web' ? window.open('', '_blank') : null;
     const { data, error } = await supabase.storage
       .from(VIDEO_BUCKET)
       .createSignedUrl(video.storage_path, 60 * 60, {
         download: download ? (video.file_name ?? true) : false,
       });
-    if (error) return setMessage(error.message);
-    if (Platform.OS === 'web') window.open(data.signedUrl, '_blank');
+    if (error) {
+      tab?.close();
+      return setMessage(error.message);
+    }
+    if (tab) tab.location.href = data.signedUrl;
+    else if (Platform.OS === 'web') window.location.assign(data.signedUrl);
     else Linking.openURL(data.signedUrl);
   }
+
+  // Videos are kept 30 days after delivery. Treat one as gone once its time is up, even
+  // before the nightly cleanup has deleted the file.
+  const expired = video.deleted_at !== null || new Date(video.expires_at) <= new Date();
 
   return (
     <Card>
@@ -225,10 +237,23 @@ function VideoRow({ video, collab, role }: { video: Video; collab: Collab; role:
       <ThemedText type="small" themeColor="textSecondary">
         {video.file_name ?? 'video'} · uploaded {formatDate(video.created_at)}
       </ThemedText>
-      <Button label="Watch" variant="secondary" onPress={() => open(false)} />
-      {canDownload ? (
-        <Button label="Download full quality" variant="secondary" onPress={() => open(true)} />
-      ) : null}
+      {expired ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          Deleted {formatDate(video.deleted_at ?? video.expires_at)}. Videos are kept for 30
+          days after delivery.
+        </ThemedText>
+      ) : (
+        <>
+          <ThemedText type="small" themeColor="textSecondary">
+            Available until {formatDate(video.expires_at)}
+            {role === 'restaurant' ? '. Download a copy before then to keep it.' : ''}
+          </ThemedText>
+          <Button label="Watch" variant="secondary" onPress={() => open(false)} />
+          {canDownload ? (
+            <Button label="Download full quality" variant="secondary" onPress={() => open(true)} />
+          ) : null}
+        </>
+      )}
       {message ? <Message>{message}</Message> : null}
     </Card>
   );
@@ -247,12 +272,15 @@ function Actions({
   reload: () => void;
 }) {
   const today = todayIso();
+  // Date fields are typed as MM/DD/YYYY and converted to YYYY-MM-DD when sent.
   const [visitDate, setVisitDate] = useState(
-    collab.visit_window_start > today ? collab.visit_window_start : today,
+    formatDate(collab.visit_window_start > today ? collab.visit_window_start : today),
   );
   const [agreed, setAgreed] = useState(false);
   const [note, setNote] = useState('');
-  const [newDeadline, setNewDeadline] = useState(addDays(collab.delivery_deadline, 7));
+  const [newDeadline, setNewDeadline] = useState(
+    formatDate(addDays(collab.delivery_deadline, 7)),
+  );
   const [postUrl, setPostUrl] = useState(collab.creator_post_url ?? '');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -285,7 +313,8 @@ function Actions({
         </ThemedText>
         <TextField
           label={`Visit date (${formatDate(collab.visit_window_start)} – ${formatDate(collab.visit_window_end)})`}
-          placeholder="YYYY-MM-DD"
+          placeholder={DATE_PLACEHOLDER}
+          keyboardType="numbers-and-punctuation"
           value={visitDate}
           onChangeText={setVisitDate}
         />
@@ -296,11 +325,11 @@ function Actions({
         />
         <Button
           label="Accept and book"
-          disabled={busy || !agreed || !isIsoDate(visitDate)}
+          disabled={busy || !agreed || !parseDate(visitDate)}
           onPress={() =>
             act('respond_to_offer', {
               accept: true,
-              chosen_visit_date: visitDate,
+              chosen_visit_date: parseDate(visitDate),
               accepted_terms_version: terms.version,
             })
           }
@@ -371,14 +400,15 @@ function Actions({
           <>
             <TextField
               label="New deadline (you can extend once)"
-              placeholder="YYYY-MM-DD"
+              placeholder={DATE_PLACEHOLDER}
+              keyboardType="numbers-and-punctuation"
               value={newDeadline}
               onChangeText={setNewDeadline}
             />
             <Button
               label="Extend deadline"
-              disabled={busy || !isIsoDate(newDeadline)}
-              onPress={() => act('extend_deadline', { new_deadline: newDeadline })}
+              disabled={busy || !parseDate(newDeadline)}
+              onPress={() => act('extend_deadline', { new_deadline: parseDate(newDeadline) })}
             />
           </>
         ) : null}
@@ -440,7 +470,11 @@ function Actions({
           label="Save link"
           variant="secondary"
           disabled={busy}
-          onPress={() => act('set_creator_post_url', { url: postUrl })}
+          onPress={() =>
+            postUrl.trim() && !isWebUrl(postUrl)
+              ? setMessage('Use a full link starting with https://')
+              : act('set_creator_post_url', { url: postUrl })
+          }
         />
       </Card>,
     );

@@ -130,4 +130,8 @@ export type Video = {
   file_name: string | null;
   size_bytes: number | null;
   created_at: string;
+  /** 30 days after delivery; the file is deleted after this (see migration 0004). */
+  expires_at: string;
+  /** Set once the file has been deleted. The row stays as history. */
+  deleted_at: string | null;
 };

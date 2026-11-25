@@ -37,7 +37,9 @@ export function VideoUpload({ collabId, onDelivered }: { collabId: string; onDel
     });
     if (result.canceled) return;
     const asset = result.assets[0];
-    if (asset.fileSize && asset.fileSize > MAX_BYTES) {
+    // Native sizes can arrive as BigInt; keep everything an ordinary number.
+    const size = asset.fileSize != null ? Number(asset.fileSize) : null;
+    if (size && size > MAX_BYTES) {
       setMessage('That file is over 2 GB. Export a smaller version and try again.');
       return;
     }
@@ -45,7 +47,7 @@ export function VideoUpload({ collabId, onDelivered }: { collabId: string; onDel
       uri: asset.uri,
       fileName: asset.fileName ?? 'video.mp4',
       mimeType: asset.mimeType ?? 'video/mp4',
-      size: asset.fileSize ?? null,
+      size,
     });
   }
 

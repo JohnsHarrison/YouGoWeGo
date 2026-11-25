@@ -11,7 +11,14 @@ import { TermsCard } from '@/components/terms-card';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
-import { addDays, formatMoney, isIsoDate, todayIso } from '@/lib/collab-status';
+import {
+  addDays,
+  DATE_PLACEHOLDER,
+  formatDate,
+  formatMoney,
+  parseDate,
+  todayIso,
+} from '@/lib/collab-status';
 import { loadNames } from '@/lib/queries';
 import { rpc, supabase } from '@/lib/supabase';
 import type { CompMenu, ContentTerms, Pair } from '@/lib/types';
@@ -65,9 +72,10 @@ function OfferForm({
 }) {
   const today = todayIso();
   const [menuId, setMenuId] = useState<string | null>(menus.length === 1 ? menus[0].id : null);
-  const [windowStart, setWindowStart] = useState(today);
-  const [windowEnd, setWindowEnd] = useState(addDays(today, 14));
-  const [deadline, setDeadline] = useState(addDays(today, 21));
+  // Typed as MM/DD/YYYY; converted to YYYY-MM-DD when sending.
+  const [windowStart, setWindowStart] = useState(formatDate(today));
+  const [windowEnd, setWindowEnd] = useState(formatDate(addDays(today, 14)));
+  const [deadline, setDeadline] = useState(formatDate(addDays(today, 21)));
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -88,15 +96,16 @@ function OfferForm({
     setBusy(true);
     setMessage(null);
     try {
-      if (![windowStart, windowEnd, deadline].every(isIsoDate)) {
-        throw new Error('Use dates like 2026-11-20.');
+      const [start, end, due] = [windowStart, windowEnd, deadline].map(parseDate);
+      if (!start || !end || !due) {
+        throw new Error(`Use dates like ${formatDate(today)} (${DATE_PLACEHOLDER}).`);
       }
       const collabId = await rpc('send_offer', {
         pair: pair.id,
         menu: menuId,
-        window_start: windowStart,
-        window_end: windowEnd,
-        deadline,
+        window_start: start,
+        window_end: end,
+        deadline: due,
         accepted_terms_version: terms.version,
       });
       router.replace(`/collab/${collabId}`);
@@ -133,19 +142,22 @@ function OfferForm({
       <Section title="Dates">
         <TextField
           label="Visit window opens"
-          placeholder="YYYY-MM-DD"
+          placeholder={DATE_PLACEHOLDER}
+          keyboardType="numbers-and-punctuation"
           value={windowStart}
           onChangeText={setWindowStart}
         />
         <TextField
           label="Visit window closes"
-          placeholder="YYYY-MM-DD"
+          placeholder={DATE_PLACEHOLDER}
+          keyboardType="numbers-and-punctuation"
           value={windowEnd}
           onChangeText={setWindowEnd}
         />
         <TextField
           label="Video due by"
-          placeholder="YYYY-MM-DD"
+          placeholder={DATE_PLACEHOLDER}
+          keyboardType="numbers-and-punctuation"
           value={deadline}
           onChangeText={setDeadline}
         />

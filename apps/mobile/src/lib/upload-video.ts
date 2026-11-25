@@ -34,7 +34,11 @@ export function uploadVideo(
       sessionType: 'background',
       signal: controller.signal,
       onProgress: ({ bytesSent, totalBytes }) => {
-        if (totalBytes > 0) onProgress(bytesSent / totalBytes);
+        // iOS can report these as BigInt (native Int64); mixing BigInt with ordinary
+        // numbers throws, so convert before doing any math.
+        const sent = Number(bytesSent);
+        const total = Number(totalBytes);
+        if (total > 0) onProgress(Math.min(sent / total, 1));
       },
     });
 
