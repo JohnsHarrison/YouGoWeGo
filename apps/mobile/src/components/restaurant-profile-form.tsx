@@ -9,6 +9,7 @@ import { Section } from '@/components/section';
 import { TextField } from '@/components/text-field';
 import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
+import { parseCount } from '@/lib/collab-status';
 import { CUISINES, PLATFORMS, VIBE_TAGS } from '@/lib/options';
 import { supabase } from '@/lib/supabase';
 import type { RestaurantProfile } from '@/lib/types';
@@ -81,7 +82,7 @@ function Form({
           vibe_notes: vibeNotes.trim() || null,
           seeking_platforms: seekingPlatforms,
           seeking_style: seekingStyle.trim() || null,
-          min_audience: minAudience.trim() ? Number(minAudience.replace(/\D/g, '')) : null,
+          min_audience: parseCount(minAudience),
           monthly_collab_budget: budgetNumber,
           updated_at: new Date().toISOString(),
         }),

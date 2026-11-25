@@ -11,6 +11,8 @@ import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
+import { parseCount } from '@/lib/collab-status';
+import { isWebUrl } from '@/lib/links';
 import { CUISINES, PLATFORMS } from '@/lib/options';
 import { supabase } from '@/lib/supabase';
 import type { CreatorPlatform, CreatorProfile, PortfolioSample } from '@/lib/types';
@@ -106,6 +108,10 @@ function Form({
       if (new Set(platformNames).size !== platformNames.length) {
         throw new Error('Each platform can only be listed once.');
       }
+      const badSample = filledSamples.find((s) => !isWebUrl(s.url));
+      if (badSample) {
+        throw new Error(`"${badSample.url.trim()}" isn't a link. Use the full https:// address.`);
+      }
 
       unwrap(
         await supabase
@@ -134,7 +140,7 @@ function Form({
               creator_id: userId,
               platform: x.platform,
               handle: x.handle.trim(),
-              follower_count: x.followers.trim() ? Number(x.followers.replace(/\D/g, '')) : null,
+              follower_count: parseCount(x.followers),
             })),
           ),
         );

@@ -68,11 +68,45 @@ export function todayIso() {
   return local.toISOString().slice(0, 10);
 }
 
-/** Formats a YYYY-MM-DD date as e.g. "Nov 12". */
+// Dates: the database and the API use YYYY-MM-DD. People always see and type MM/DD/YYYY.
+// Convert with formatDate (for showing) and parseDate (for reading what was typed).
+
+/** Example shown in date fields and error messages. */
+export const DATE_PLACEHOLDER = 'MM/DD/YYYY';
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * Shows a YYYY-MM-DD date, or a full timestamp, as MM/DD/YYYY. Timestamps are UTC, so
+ * they show the day it was in the viewer's time zone. Always month/day/year, whatever
+ * the phone's region setting.
+ */
 export function formatDate(iso: string | null | undefined) {
   if (!iso) return '—';
-  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (iso.length > 10) {
+    const date = new Date(iso);
+    return `${pad(date.getMonth() + 1)}/${pad(date.getDate())}/${date.getFullYear()}`;
+  }
+  const [y, m, d] = iso.split('-');
+  return `${m}/${d}/${y}`;
+}
+
+/**
+ * Reads a typed MM/DD/YYYY date (M/D/YYYY and dashes also work) into YYYY-MM-DD.
+ * Returns null unless it's a real calendar date, so 02/30/2026 is rejected.
+ */
+export function parseDate(text: string) {
+  const match = /^\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s*$/.exec(text);
+  if (!match) return null;
+  const iso = `${match[3]}-${pad(Number(match[1]))}-${pad(Number(match[2]))}`;
+  const date = new Date(`${iso}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : null;
+}
+
+/** Digits from a typed count like "12,500"; null when there are none. */
+export function parseCount(text: string) {
+  const digits = text.replace(/\D/g, '');
+  return digits ? Math.min(Number(digits), 2_147_483_647) : null;
 }
 
 export function formatMoney(cents: number) {
@@ -83,10 +117,6 @@ export function formatMoney(cents: number) {
 export function parseMoney(text: string) {
   const value = Number(text.replace(/[$,\s]/g, ''));
   return Number.isFinite(value) && value >= 0 ? Math.round(value * 100) : null;
-}
-
-export function isIsoDate(text: string) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(new Date(text).getTime());
 }
 
 export function addDays(iso: string, days: number) {

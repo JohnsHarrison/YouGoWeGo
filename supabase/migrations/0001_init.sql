@@ -74,6 +74,14 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
+-- Accounts that signed up before this migration ran get their rows too.
+insert into public.profiles (id, display_name)
+select id, raw_user_meta_data ->> 'display_name' from auth.users
+on conflict (id) do nothing;
+insert into public.contact_details (user_id, email)
+select id, email from auth.users
+on conflict (user_id) do nothing;
+
 -- ---------------------------------------------------------------------------
 -- Profiles (PRD 5.1, 5.2)
 -- ---------------------------------------------------------------------------

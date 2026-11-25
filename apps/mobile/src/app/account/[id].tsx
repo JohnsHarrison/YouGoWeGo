@@ -1,6 +1,6 @@
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Linking, Pressable } from 'react-native';
+import { Pressable } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
@@ -11,6 +11,7 @@ import { Section } from '@/components/section';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
+import { openUserLink } from '@/lib/links';
 import { rpc, supabase } from '@/lib/supabase';
 import type {
   CreatorPlatform,
@@ -129,7 +130,7 @@ function CreatorDetails({
     <>
       <Section title="Past work">
         {samples.map((s) => (
-          <Pressable key={s.id} onPress={() => Linking.openURL(s.url)}>
+          <Pressable key={s.id} onPress={() => openUserLink(s.url)}>
             <Card>
               <ThemedText type="linkPrimary" numberOfLines={1}>
                 {s.url}

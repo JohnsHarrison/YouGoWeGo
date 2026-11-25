@@ -70,6 +70,20 @@ Overdue video: restaurant can extend the deadline once, or close → expired.
   restaurant's number.
 - Every step writes a row to `notifications`. The Edge Function emails it.
 
+**Video retention.** Each video is kept for 30 days after it's delivered (uploaded), then
+deleted. The collab screen shows "Available until …" and, after that, "Deleted …". The
+`videos` row stays as history (`deleted_at` is set). A nightly `pg_cron` job (09:00 UTC)
+calls the `expire-videos` Edge Function, which deletes the files through the Storage API.
+Setup, once per project:
+
+```sh
+npx supabase secrets set CRON_SECRET=<random string>
+npx supabase functions deploy expire-videos --no-verify-jwt
+# then in the SQL editor:
+#   select vault.create_secret('https://<project-ref>.supabase.co', 'project_url');
+#   select vault.create_secret('<same random string>', 'cron_secret');
+```
+
 **Video upload.** On phones, the original file goes up through the OS upload session
 (`expo-file-system` `UploadTask`), so it streams from disk and keeps going if the creator
 switches apps. On web it uses TUS resumable uploads. See `apps/mobile/src/lib/upload-video*.ts`.

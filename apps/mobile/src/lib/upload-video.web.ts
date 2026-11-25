@@ -21,6 +21,8 @@ export function uploadVideo(
   onProgress: (fraction: number) => void,
 ): UploadHandle {
   let upload: Upload | null = null;
+  let cancelled = false;
+  let rejectUpload: ((error: Error) => void) | null = null;
 
   const promise = (async () => {
     const { data } = await supabase.auth.getSession();
@@ -29,8 +31,10 @@ export function uploadVideo(
 
     const blob = await (await fetch(video.uri)).blob();
     const path = videoPath(collabId, video.fileName);
+    if (cancelled) throw new Error('Upload cancelled.');
 
     return new Promise<string>((resolve, reject) => {
+      rejectUpload = reject;
       upload = new Upload(blob, {
         endpoint: resumableEndpoint(),
         retryDelays: [0, 3000, 5000, 10000, 20000],
@@ -48,12 +52,23 @@ export function uploadVideo(
         onProgress: (sent, total) => total > 0 && onProgress(sent / total),
         onSuccess: () => resolve(path),
       });
-      upload.findPreviousUploads().then((previous) => {
-        if (previous.length > 0) upload!.resumeFromPreviousUpload(previous[0]);
-        upload!.start();
-      });
+      upload
+        .findPreviousUploads()
+        .then((previous) => {
+          if (previous.length > 0) upload!.resumeFromPreviousUpload(previous[0]);
+          upload!.start();
+        })
+        .catch(reject);
     });
   })();
 
-  return { promise, cancel: () => upload?.abort() };
+  return {
+    promise,
+    cancel: () => {
+      cancelled = true;
+      upload?.abort();
+      // tus's abort() never settles the promise, so settle it here.
+      rejectUpload?.(new Error('Upload cancelled.'));
+    },
+  };
 }
