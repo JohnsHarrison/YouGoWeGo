@@ -1,11 +1,13 @@
-import { type ReactNode } from 'react';
-import { Platform, ScrollView, StyleSheet } from 'react-native';
+import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Keyboard, Platform, ScrollView, StyleSheet, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+
+type ScrollViewRef = ComponentRef<typeof ScrollView>;
 
 type ScreenProps = {
   title?: string;
@@ -21,20 +23,39 @@ type ScreenProps = {
 export function Screen({ title, subtitle, variant = 'tab', children }: ScreenProps) {
   const insets = useSafeAreaInsets();
   const theme = useTheme();
+  const scrollRef = useRef<ScrollViewRef>(null);
+  const scrollY = useRef(0);
+  const keyboardHeight = useAndroidKeyboardAvoidance(scrollRef, scrollY);
 
   let paddingTop = insets.top + Spacing.four;
   let paddingBottom = insets.bottom + Spacing.four;
-  if (variant === 'stack') paddingTop = Spacing.four;
+  if (variant === 'stack') {
+    paddingTop = Spacing.four;
+    // iOS insets the scroll view itself (header + home indicator) via contentInsetAdjustmentBehavior.
+    if (Platform.OS === 'ios') paddingBottom = Spacing.four;
+  }
   if (variant === 'tab') {
     // On web the tab bar floats over the top of the page instead of sitting at the bottom.
     if (Platform.OS === 'web') paddingTop = Spacing.six + Spacing.four;
     paddingBottom = insets.bottom + BottomTabInset + Spacing.three;
   }
+  // Android: leave room under the content so a field near the bottom can scroll above the keyboard.
+  if (keyboardHeight > 0) paddingBottom = Math.max(paddingBottom, keyboardHeight + Spacing.four);
 
   return (
     <ScrollView
+      ref={scrollRef}
       style={[styles.scrollView, { backgroundColor: theme.background }]}
       contentContainerStyle={{ paddingTop, paddingBottom }}
+      // SDK 58: Stack headers are transparent on iOS 26+, so let iOS inset content below them.
+      contentInsetAdjustmentBehavior={variant === 'stack' ? 'automatic' : 'never'}
+      // iOS: inset for the keyboard and scroll the focused field into view.
+      automaticallyAdjustKeyboardInsets
+      keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+      onScroll={(e) => {
+        scrollY.current = e.nativeEvent.contentOffset.y;
+      }}
+      scrollEventThrottle={16}
       keyboardShouldPersistTaps="handled">
       <ThemedView style={styles.content}>
         {title || subtitle ? (
@@ -47,6 +68,48 @@ export function Screen({ title, subtitle, variant = 'tab', children }: ScreenPro
       </ThemedView>
     </ScrollView>
   );
+}
+
+/**
+ * Android draws edge-to-edge, so the keyboard covers the screen instead of resizing it.
+ * Returns the keyboard height (for extra bottom padding) and scrolls the focused field so
+ * it sits just above the keyboard. iOS handles this with automaticallyAdjustKeyboardInsets.
+ */
+function useAndroidKeyboardAvoidance(
+  scrollRef: React.RefObject<ScrollViewRef | null>,
+  scrollY: React.RefObject<number>,
+) {
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const show = Keyboard.addListener('keyboardDidShow', (event) => {
+      setKeyboardHeight(event.endCoordinates.height);
+      // Wait a frame or two for the extra padding to lay out, then reveal the field.
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const input = TextInput.State.currentlyFocusedInput();
+        input?.measureInWindow((_x, y, _width, height) => {
+          const keyboardTop = event.endCoordinates.screenY;
+          const hiddenBy = y + height + Spacing.four - keyboardTop;
+          if (hiddenBy > 0) {
+            scrollRef.current?.scrollTo({ y: scrollY.current + hiddenBy, animated: true });
+          }
+        });
+      }, 50);
+    });
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardHeight(0));
+
+    return () => {
+      clearTimeout(timer);
+      show.remove();
+      hide.remove();
+    };
+  }, [scrollRef, scrollY]);
+
+  return keyboardHeight;
 }
 
 const styles = StyleSheet.create({
