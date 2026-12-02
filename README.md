@@ -38,6 +38,17 @@ npm run app       # Expo dev server: scan the QR code, or press w for web (admin
    - Dashboard → Database → Webhooks: on `INSERT` into `public.notifications`, call the
      `send-notification` function with header `x-webhook-secret: <WEBHOOK_SECRET>`.
 
+## Web hosting
+
+The web app (used by admins, and the target of email links) is hosted on EAS Hosting at
+**https://yougowego.expo.app** (Expo project `@jshar/yougowego`).
+
+- **Automatic:** every push to `main` redeploys it, via `apps/mobile/.eas/workflows/deploy-web.yml`
+  (Expo Workflows). Requires the GitHub repo to be linked on expo.dev with base directory `apps/mobile`.
+- **By hand:** `cd apps/mobile && npx expo export --platform web && npx eas-cli deploy --prod`
+- The build reads `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` from the
+  project's environment variables on expo.dev (`npx eas-cli env:list`), not from `.env`.
+
 ## How it works
 
 **Accounts.** Sign up → choose creator or restaurant → fill in the profile → submit →
