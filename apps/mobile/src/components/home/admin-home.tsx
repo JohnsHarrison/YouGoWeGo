@@ -11,33 +11,62 @@ import { Screen } from '@/components/screen';
 import { Section } from '@/components/section';
 import { ThemedText } from '@/components/themed-text';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
-import { isEnded } from '@/lib/collab-status';
-import { loadCollabs, loadNames } from '@/lib/queries';
+import { formatDate, isEnded } from '@/lib/collab-status';
+import { loadAdminNames, loadCollabs, loadNames } from '@/lib/queries';
 import { rpc, supabase } from '@/lib/supabase';
 import type { Profile } from '@/lib/types';
+import { useAuth } from '@/providers/auth-provider';
 
-type AccountRow = Profile & { submitted_at: string | null };
+type AccountRow = Profile & { submitted_at: string | null; reviewed_at: string | null };
+
+/** The latest approval of each account: who approved it and when. */
+type Approval = { reviewerId: string | null; at: string };
 
 /** Simple admin view (PRD 4): approvals, manual pairing (roadmap Phase 1), all collabs. */
 export function AdminHome() {
+  const { session, profile } = useAuth();
+  // Admins often have no display name set, so fall back to their email.
+  const signedInAs = profile?.display_name?.trim() || session?.user.email || 'Unknown';
+
   const { state, reload } = useLoad(async () => {
-    const [accounts, collabs] = await Promise.all([
+    const [accounts, collabs, reviews] = await Promise.all([
       supabase
         .from('profiles')
-        .select('id, role, approval_status, display_name, review_note, submitted_at')
+        .select('id, role, approval_status, display_name, review_note, submitted_at, reviewed_at')
         .in('role', ['creator', 'restaurant'])
         .order('submitted_at', { ascending: true }),
       loadCollabs(100),
+      supabase
+        .from('account_reviews')
+        .select('user_id, reviewer_id, created_at')
+        .eq('approved', true)
+        .order('created_at', { ascending: false }),
     ]);
     const rows = unwrap(accounts) as AccountRow[];
-    const names = await loadNames(collabs.flatMap((c) => [c.restaurant_id, c.creator_id]));
-    return { accounts: rows, collabs, names };
+
+    // Newest first, so the first approval seen per account is its latest.
+    const approvals: Record<string, Approval> = {};
+    for (const r of unwrap(reviews) as {
+      user_id: string;
+      reviewer_id: string | null;
+      created_at: string;
+    }[]) {
+      approvals[r.user_id] ??= { reviewerId: r.reviewer_id, at: r.created_at };
+    }
+
+    const [names, reviewerNames] = await Promise.all([
+      loadNames(collabs.flatMap((c) => [c.restaurant_id, c.creator_id])),
+      loadAdminNames(
+        Object.values(approvals).flatMap((a) => (a.reviewerId ? [a.reviewerId] : [])),
+      ),
+    ]);
+    return { accounts: rows, collabs, names, approvals, reviewerNames };
   });
 
   return (
-    <Screen title="Admin">
+    <Screen title="Admin" subtitle={`Signed in as ${signedInAs}`}>
       <LoadView state={state}>
-        {({ accounts, collabs, names }) => {
+        {({ accounts, collabs, names, approvals, reviewerNames }) => {
           const pending = accounts.filter((a) => a.approval_status === 'pending');
           const approved = accounts.filter((a) => a.approval_status === 'approved');
           // Collabs that ended badly, for follow-up.
@@ -59,6 +88,37 @@ export function AdminHome() {
                     />
                   </Card>
                 ))}
+              </Section>
+
+              <Section title={`Approved accounts (${approved.length})`}>
+                {approved.length === 0 ? <Message>None yet.</Message> : null}
+                {[...approved]
+                  .sort(
+                    (a, b) =>
+                      (a.role ?? '').localeCompare(b.role ?? '') ||
+                      (a.display_name ?? '').localeCompare(b.display_name ?? ''),
+                  )
+                  .map((a) => {
+                    const approval = approvals[a.id];
+                    const by = approval?.reviewerId ? reviewerNames[approval.reviewerId] : null;
+                    const when = formatDate(approval?.at ?? a.reviewed_at);
+                    return (
+                      <Card key={a.id}>
+                        <ThemedText type="smallBold">{a.display_name ?? 'Unnamed'}</ThemedText>
+                        <ThemedText type="small" themeColor="textSecondary">
+                          {a.role === 'creator' ? 'Creator' : 'Restaurant'} ·{' '}
+                          {by
+                            ? `Approved by ${by} on ${when}`
+                            : `Approved on ${when} (approver not recorded)`}
+                        </ThemedText>
+                        <Button
+                          label="View profile"
+                          variant="secondary"
+                          onPress={() => router.push(`/account/${a.id}`)}
+                        />
+                      </Card>
+                    );
+                  })}
               </Section>
 
               <PairForm
