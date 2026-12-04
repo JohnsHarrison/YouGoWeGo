@@ -3,22 +3,15 @@ import { useState } from 'react';
 
 import { Button } from '@/components/button';
 import { ChipSelect } from '@/components/chip-select';
+import { DatePicker, DateRangePicker } from '@/components/date-range-picker';
 import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
 import { Screen } from '@/components/screen';
 import { Section } from '@/components/section';
 import { TermsCard } from '@/components/terms-card';
-import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
-import {
-  addDays,
-  DATE_PLACEHOLDER,
-  formatDate,
-  formatMoney,
-  parseDate,
-  todayIso,
-} from '@/lib/collab-status';
+import { addDays, formatDate, formatMoney, todayIso } from '@/lib/collab-status';
 import { loadNames } from '@/lib/queries';
 import { rpc, supabase } from '@/lib/supabase';
 import type { CompMenu, ContentTerms, Pair } from '@/lib/types';
@@ -72,10 +65,21 @@ function OfferForm({
 }) {
   const today = todayIso();
   const [menuId, setMenuId] = useState<string | null>(menus.length === 1 ? menus[0].id : null);
-  // Typed as MM/DD/YYYY; converted to YYYY-MM-DD when sending.
-  const [windowStart, setWindowStart] = useState(formatDate(today));
-  const [windowEnd, setWindowEnd] = useState(formatDate(addDays(today, 14)));
-  const [deadline, setDeadline] = useState(formatDate(addDays(today, 21)));
+  // All three dates come from calendars, as YYYY-MM-DD.
+  const [windowStart, setWindowStart] = useState<string | null>(today);
+  const [windowEnd, setWindowEnd] = useState<string | null>(addDays(today, 14));
+  const [deadline, setDeadline] = useState<string | null>(addDays(today, 21));
+
+  // The video is due after the visit window: the window's days can't be picked as the
+  // due date, and if the window now reaches the due date, the due date moves out a week.
+  const lastVisitDay = windowEnd ?? windowStart;
+  const earliestDue = lastVisitDay ? addDays(lastVisitDay, 1) : today;
+  function pickWindow(start: string | null, end: string | null) {
+    setWindowStart(start);
+    setWindowEnd(end);
+    const last = end ?? start;
+    if (last && (!deadline || deadline <= last)) setDeadline(addDays(end ?? last, 7));
+  }
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -96,10 +100,10 @@ function OfferForm({
     setBusy(true);
     setMessage(null);
     try {
-      const [start, end, due] = [windowStart, windowEnd, deadline].map(parseDate);
-      if (!start || !end || !due) {
-        throw new Error(`Use dates like ${formatDate(today)} (${DATE_PLACEHOLDER}).`);
-      }
+      const [start, end] = [windowStart, windowEnd];
+      if (!start || !end) throw new Error('Pick the first and last day of the visit window.');
+      const due = deadline;
+      if (!due || due <= end) throw new Error('Pick a due date after the visit window.');
       const collabId = await rpc('send_offer', {
         pair: pair.id,
         menu: menuId,
@@ -140,26 +144,23 @@ function OfferForm({
       </Section>
 
       <Section title="Dates">
-        <TextField
-          label="Visit window opens"
-          placeholder={DATE_PLACEHOLDER}
-          keyboardType="numbers-and-punctuation"
-          value={windowStart}
-          onChangeText={setWindowStart}
-        />
-        <TextField
-          label="Visit window closes"
-          placeholder={DATE_PLACEHOLDER}
-          keyboardType="numbers-and-punctuation"
-          value={windowEnd}
-          onChangeText={setWindowEnd}
-        />
-        <TextField
-          label="Video due by"
-          placeholder={DATE_PLACEHOLDER}
-          keyboardType="numbers-and-punctuation"
+        <ThemedText type="smallBold">Visit window</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">
+          Tap the first day the creator can visit, then the last.
+        </ThemedText>
+        <DateRangePicker start={windowStart} end={windowEnd} onChange={pickWindow} />
+        <ThemedText type="smallBold">Video due by</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">
+          Tap the due date. The visit window is greyed out: the video is due after it.
+        </ThemedText>
+        <DatePicker
+          // Remount when the window moves so the calendar opens on the due date's month.
+          key={lastVisitDay ?? 'none'}
           value={deadline}
-          onChangeText={setDeadline}
+          onChange={setDeadline}
+          minDate={earliestDue > today ? earliestDue : today}
+          blocked={{ start: windowStart, end: windowEnd ?? windowStart }}
+          describe={(day) => `Due ${formatDate(day)}`}
         />
       </Section>
 

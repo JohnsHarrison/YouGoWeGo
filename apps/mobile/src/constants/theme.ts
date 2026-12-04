@@ -14,6 +14,12 @@ export const Colors = {
     backgroundElement: '#F0F0F3',
     backgroundSelected: '#E0E1E6',
     textSecondary: '#60646C',
+    /** Selected dates in the calendar. */
+    accent: '#1A6FE0',
+    /** The band between a selected start and end date. */
+    accentSoft: '#E6F0FD',
+    /** Deadlines, e.g. the "Video due" day on a calendar. */
+    danger: '#D93025',
   },
   dark: {
     text: '#ffffff',
@@ -21,6 +27,9 @@ export const Colors = {
     backgroundElement: '#212225',
     backgroundSelected: '#2E3135',
     textSecondary: '#B0B4BA',
+    accent: '#4A8EF0',
+    accentSoft: '#1B2A40',
+    danger: '#F2665A',
   },
 } as const;
 
