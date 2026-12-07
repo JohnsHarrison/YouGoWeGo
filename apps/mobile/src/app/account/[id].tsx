@@ -11,9 +11,12 @@ import { Section } from '@/components/section';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
+import { formatDate } from '@/lib/collab-status';
 import { openUserLink } from '@/lib/links';
+import { loadAdminNames } from '@/lib/queries';
 import { rpc, supabase } from '@/lib/supabase';
 import type {
+  ApprovalStatus,
   CreatorPlatform,
   CreatorProfile,
   PortfolioSample,
@@ -29,6 +32,7 @@ import { useAuth } from '@/providers/auth-provider';
 export default function AccountScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { profile: me } = useAuth();
+  const isAdmin = me?.role === 'admin';
 
   const { state, reload } = useLoad(async () => {
     const profile = unwrap(
@@ -42,6 +46,7 @@ export default function AccountScreen() {
     const contact = unwrap(
       await supabase.from('contact_details').select('email, phone').eq('user_id', id).maybeSingle(),
     ) as { email: string | null; phone: string | null } | null;
+    const reviews = isAdmin ? await loadReviews(id) : [];
 
     if (profile.role === 'creator') {
       const [creator, platforms, samples] = await Promise.all([
@@ -52,6 +57,7 @@ export default function AccountScreen() {
       return {
         profile,
         contact,
+        reviews,
         creator: unwrap(creator) as CreatorProfile | null,
         platforms: unwrap(platforms) as CreatorPlatform[],
         samples: unwrap(samples) as PortfolioSample[],
@@ -61,8 +67,8 @@ export default function AccountScreen() {
     const restaurant = unwrap(
       await supabase.from('restaurant_profiles').select('*').eq('user_id', id).maybeSingle(),
     ) as RestaurantProfile | null;
-    return { profile, contact, creator: null, platforms: [], samples: [], restaurant };
-  }, [id]);
+    return { profile, contact, reviews, creator: null, platforms: [], samples: [], restaurant };
+  }, [id, isAdmin]);
 
   return (
     <Screen variant="stack">
@@ -92,16 +98,70 @@ export default function AccountScreen() {
               </Section>
             ) : null}
 
-            {me?.role === 'admin' && data.profile.approval_status === 'pending' ? (
-              <ReviewActions userId={id} onDone={reload} />
+            {isAdmin ? (
+              <ReviewHistory status={data.profile.approval_status} reviews={data.reviews} />
             ) : null}
-            {me?.role === 'admin' && data.profile.approval_status !== 'pending' ? (
-              <Message>Account status: {data.profile.approval_status}</Message>
+            {isAdmin && data.profile.approval_status === 'pending' ? (
+              <ReviewActions userId={id} onDone={reload} />
             ) : null}
           </>
         )}
       </LoadView>
     </Screen>
+  );
+}
+
+type Review = {
+  approved: boolean;
+  note: string | null;
+  createdAt: string;
+  reviewer: string | null;
+};
+
+/** Every approve / send-back decision on this account, newest first (admins only). */
+async function loadReviews(userId: string): Promise<Review[]> {
+  const rows = unwrap(
+    await supabase
+      .from('account_reviews')
+      .select('approved, note, created_at, reviewer_id')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false }),
+  ) as { approved: boolean; note: string | null; created_at: string; reviewer_id: string | null }[];
+  const names = await loadAdminNames(rows.flatMap((r) => (r.reviewer_id ? [r.reviewer_id] : [])));
+  return rows.map((r) => ({
+    approved: r.approved,
+    note: r.note,
+    createdAt: r.created_at,
+    reviewer: r.reviewer_id ? (names[r.reviewer_id] ?? null) : null,
+  }));
+}
+
+const STATUS_TEXT: Record<ApprovalStatus, string> = {
+  draft: 'Still filling in their profile',
+  pending: 'Waiting for review',
+  approved: 'Approved',
+  rejected: 'Sent back for changes',
+};
+
+function ReviewHistory({ status, reviews }: { status: ApprovalStatus; reviews: Review[] }) {
+  return (
+    <Section title="Review">
+      <ThemedText type="smallBold">Status: {STATUS_TEXT[status]}</ThemedText>
+      {reviews.map((r, i) => (
+        <Card key={i}>
+          <ThemedText type="small">
+            {r.approved ? 'Approved' : 'Sent back for changes'}
+            {r.reviewer ? ` by ${r.reviewer}` : ' (reviewer not recorded)'} on{' '}
+            {formatDate(r.createdAt)}
+          </ThemedText>
+          {r.note ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              Note: {r.note}
+            </ThemedText>
+          ) : null}
+        </Card>
+      ))}
+    </Section>
   );
 }
 

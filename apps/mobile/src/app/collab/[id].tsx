@@ -11,6 +11,7 @@ import { Section } from '@/components/section';
 import { TermsCard } from '@/components/terms-card';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
+import { DatePicker } from '@/components/date-range-picker';
 import { VideoUpload } from '@/components/video-upload';
 import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
@@ -131,8 +132,11 @@ function CollabDetails({
       {videos.length ? (
         <Section title="Videos">
           {videos.map((v) => (
-            <VideoRow key={v.id} video={v} collab={collab} role={role} />
+            <VideoRow key={v.id} video={v} role={role} />
           ))}
+          {collab.status === 'delivered' && role === 'creator' ? (
+            <VideoUpload collabId={collab.id} onDelivered={reload} replacing />
+          ) : null}
         </Section>
       ) : null}
 
@@ -202,10 +206,11 @@ function CollabDetails({
   );
 }
 
-function VideoRow({ video, collab, role }: { video: Video; collab: Collab; role: UserRole }) {
+function VideoRow({ video, role }: { video: Video; role: UserRole }) {
   const [message, setMessage] = useState<string | null>(null);
-  // The restaurant can watch to review; the full file is theirs to download once approved.
-  const canDownload = collab.status === 'approved' || role !== 'restaurant';
+  // The restaurant (and admins) can watch and download. The creator already has the
+  // original, so they can only watch what they delivered.
+  const canDownload = role !== 'creator';
 
   async function open(download: boolean) {
     setMessage(null);
@@ -272,10 +277,12 @@ function Actions({
   reload: () => void;
 }) {
   const today = todayIso();
-  // Date fields are typed as MM/DD/YYYY and converted to YYYY-MM-DD when sent.
-  const [visitDate, setVisitDate] = useState(
-    formatDate(collab.visit_window_start > today ? collab.visit_window_start : today),
-  );
+  // The creator taps their visit day on a calendar (YYYY-MM-DD). Only days inside the
+  // visit window, from today on, can be picked. The new deadline is typed as MM/DD/YYYY.
+  const firstVisitDay =
+    collab.visit_window_start > today ? collab.visit_window_start : today;
+  const windowPassed = firstVisitDay > collab.visit_window_end;
+  const [visitDate, setVisitDate] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [note, setNote] = useState('');
   const [newDeadline, setNewDeadline] = useState(
@@ -311,13 +318,30 @@ function Actions({
         <ThemedText type="small" themeColor="textSecondary">
           Read the menu and content terms below. If you accept, pick when you&apos;ll visit.
         </ThemedText>
-        <TextField
-          label={`Visit date (${formatDate(collab.visit_window_start)} – ${formatDate(collab.visit_window_end)})`}
-          placeholder={DATE_PLACEHOLDER}
-          keyboardType="numbers-and-punctuation"
-          value={visitDate}
-          onChangeText={setVisitDate}
-        />
+        <ThemedText type="smallBold">When will you visit?</ThemedText>
+        {windowPassed ? (
+          <ThemedText type="small" themeColor="textSecondary">
+            The visit window ({formatDate(collab.visit_window_start)} –{' '}
+            {formatDate(collab.visit_window_end)}) has passed, so this offer can&apos;t be
+            accepted any more.
+          </ThemedText>
+        ) : (
+          <>
+            <ThemedText type="small" themeColor="textSecondary">
+              The restaurant can host you {formatDate(collab.visit_window_start)} –{' '}
+              {formatDate(collab.visit_window_end)}. Tap the day you&apos;ll go. Your video is
+              due {formatDate(collab.delivery_deadline)}, marked in red.
+            </ThemedText>
+            <DatePicker
+              value={visitDate}
+              onChange={setVisitDate}
+              minDate={firstVisitDay}
+              maxDate={collab.visit_window_end}
+              markers={[{ day: collab.delivery_deadline, label: 'Video due' }]}
+              describe={(day) => `Visit on ${formatDate(day)}`}
+            />
+          </>
+        )}
         <Button
           label={agreed ? `✓ You accept the content terms (v${terms.version})` : 'I accept the content terms below'}
           variant={agreed ? 'primary' : 'secondary'}
@@ -325,11 +349,11 @@ function Actions({
         />
         <Button
           label="Accept and book"
-          disabled={busy || !agreed || !parseDate(visitDate)}
+          disabled={busy || !agreed || !visitDate || windowPassed}
           onPress={() =>
             act('respond_to_offer', {
               accept: true,
-              chosen_visit_date: parseDate(visitDate),
+              chosen_visit_date: visitDate,
               accepted_terms_version: terms.version,
             })
           }

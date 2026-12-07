@@ -6,9 +6,9 @@ import { Card } from '@/components/card';
 import { Message } from '@/components/message';
 import { ThemedText } from '@/components/themed-text';
 import { errorMessage } from '@/hooks/use-load';
-import { rpc } from '@/lib/supabase';
+import { rpc, supabase } from '@/lib/supabase';
 import { uploadVideo } from '@/lib/upload-video';
-import type { PickedVideo, UploadHandle } from '@/lib/video-common';
+import { type PickedVideo, type UploadHandle, VIDEO_BUCKET } from '@/lib/video-common';
 
 const MAX_BYTES = 2 * 1024 * 1024 * 1024; // Matches the storage bucket limit.
 
@@ -17,10 +17,23 @@ function formatSize(bytes: number | null) {
   return bytes > 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${Math.round(bytes / 1e6)} MB`;
 }
 
-/** Pick the final video and upload it, original quality, then mark it delivered. */
-export function VideoUpload({ collabId, onDelivered }: { collabId: string; onDelivered: () => void }) {
+/**
+ * Pick the final video and upload it, original quality, then mark it delivered.
+ * With `replacing`, the new file takes the place of the video already delivered (allowed
+ * until the restaurant reviews it) and the old file is deleted.
+ */
+export function VideoUpload({
+  collabId,
+  onDelivered,
+  replacing = false,
+}: {
+  collabId: string;
+  onDelivered: () => void;
+  replacing?: boolean;
+}) {
   const [video, setVideo] = useState<PickedVideo | null>(null);
-  const [disclosed, setDisclosed] = useState(false);
+  // The disclosure reminder was already acknowledged on the first delivery.
+  const [disclosed, setDisclosed] = useState(replacing);
   const [progress, setProgress] = useState<number | null>(null);
   const [handle, setHandle] = useState<UploadHandle | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -59,13 +72,23 @@ export function VideoUpload({ collabId, onDelivered }: { collabId: string; onDel
     setHandle(next);
     try {
       const path = await next.promise;
-      await rpc('submit_video', {
+      const args = {
         collab: collabId,
         path,
         original_file_name: video.fileName,
         file_size_bytes: video.size,
         file_mime_type: video.mimeType,
-      });
+      };
+      if (replacing) {
+        const oldPath: string | null = await rpc('replace_video', args);
+        // The database already points at the new file; removing the old one is cleanup,
+        // so a failure here isn't shown to the creator.
+        if (oldPath) await supabase.storage.from(VIDEO_BUCKET).remove([oldPath]);
+      } else {
+        await rpc('submit_video', args);
+      }
+      setVideo(null);
+      setProgress(null);
       onDelivered();
     } catch (error) {
       setMessage(errorMessage(error));
@@ -79,10 +102,13 @@ export function VideoUpload({ collabId, onDelivered }: { collabId: string; onDel
 
   return (
     <Card>
-      <ThemedText type="smallBold">Deliver your video</ThemedText>
+      <ThemedText type="smallBold">
+        {replacing ? 'Replace your video' : 'Deliver your video'}
+      </ThemedText>
       <ThemedText type="small" themeColor="textSecondary">
-        Upload the final, full-quality file. The restaurant can approve it or ask for one
-        revision.
+        {replacing
+          ? 'Until the restaurant reviews it, you can swap in a different file. It replaces the one you uploaded.'
+          : 'Upload the final, full-quality file. The restaurant can approve it or ask for one revision.'}
       </ThemedText>
 
       {video ? (
@@ -93,13 +119,15 @@ export function VideoUpload({ collabId, onDelivered }: { collabId: string; onDel
 
       {!uploading ? (
         <Button
-          label={video ? 'Choose a different video' : 'Choose video'}
+          label={
+            video ? 'Choose a different video' : replacing ? 'Choose a new video' : 'Choose video'
+          }
           variant="secondary"
           onPress={pick}
         />
       ) : null}
 
-      {video ? (
+      {video && !replacing ? (
         <>
           <ThemedText type="small" themeColor="textSecondary">
             Heads up: a free meal for content counts as a sponsorship under US (FTC) rules. If you
@@ -124,7 +152,11 @@ export function VideoUpload({ collabId, onDelivered }: { collabId: string; onDel
           {handle ? <Button label="Cancel upload" variant="secondary" onPress={handle.cancel} /> : null}
         </>
       ) : (
-        <Button label="Upload and deliver" disabled={!video || !disclosed} onPress={upload} />
+        <Button
+          label={replacing ? 'Upload and replace' : 'Upload and deliver'}
+          disabled={!video || !disclosed}
+          onPress={upload}
+        />
       )}
       {message ? <Message>{message}</Message> : null}
     </Card>

@@ -28,13 +28,22 @@ const AuthContext = createContext<AuthState>({
   refreshProfile: async () => {},
 });
 
-async function fetchProfile(userId: string) {
+async function readProfile(userId: string) {
   const { data } = await supabase
     .from('profiles')
     .select('id, role, approval_status, display_name, review_note')
     .eq('id', userId)
     .maybeSingle();
   return (data as Profile | null) ?? null;
+}
+
+async function fetchProfile(userId: string) {
+  const profile = await readProfile(userId);
+  if (profile) return profile;
+  // Signed in but no profile row (e.g. it was deleted in the dashboard). Recreate the
+  // caller's own rows so they land in onboarding instead of being locked out.
+  const { error } = await supabase.rpc('ensure_my_profile');
+  return error ? null : readProfile(userId);
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {

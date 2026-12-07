@@ -1,0 +1,12 @@
+{
+  // Deno only for the Supabase Edge Functions. Everywhere else (the Expo app) VS Code's
+  // normal TypeScript server uses apps/mobile/tsconfig.json, which enables JSX. Without
+  // this, Deno checks the app's .tsx files and reports
+  // "Cannot use JSX unless the '--jsx' flag is provided".
+  "deno.enablePaths": ["supabase/functions"],
+  "deno.lint": true,
+
+  // Use the project's TypeScript (same version the CLI typecheck uses).
+  "typescript.tsdk": "apps/mobile/node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true
+}

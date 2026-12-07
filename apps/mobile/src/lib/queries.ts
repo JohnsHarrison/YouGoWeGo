@@ -15,6 +15,28 @@ export async function loadNames(ids: string[]) {
   >;
 }
 
+/**
+ * Admin display names, falling back to their email (admins rarely set a name).
+ * Only works for admins, who can read everyone's contact details.
+ */
+export async function loadAdminNames(ids: string[]) {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return {} as Record<string, string>;
+  const [profiles, contacts] = await Promise.all([
+    supabase.from('profiles').select('id, display_name').in('id', unique),
+    supabase.from('contact_details').select('user_id, email').in('user_id', unique),
+  ]);
+  const emails = Object.fromEntries(
+    (unwrap(contacts) as { user_id: string; email: string | null }[]).map((c) => [c.user_id, c.email]),
+  );
+  return Object.fromEntries(
+    (unwrap(profiles) as { id: string; display_name: string | null }[]).map((p) => [
+      p.id,
+      p.display_name?.trim() || emails[p.id] || 'Unknown admin',
+    ]),
+  ) as Record<string, string>;
+}
+
 /** Every collab the caller can see (their own; all of them for admins), newest first. */
 export async function loadCollabs(limit = 200) {
   const rows = unwrap(

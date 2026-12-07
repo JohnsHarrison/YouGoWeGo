@@ -1,0 +1,22 @@
+# Redeploys the web app to https://yougowego.expo.app on every push to main.
+#
+# Runs on Expo's servers (Expo Workflows) once the GitHub repo is linked to the Expo
+# project, with "Base directory" set to apps/mobile (expo.dev → project → GitHub settings).
+# The Supabase URL and publishable key come from the project's "production" environment
+# variables on expo.dev, not from .env.
+#
+# Run it by hand: npx eas-cli workflow:run .eas/workflows/deploy-web.yml
+
+name: Deploy web
+
+on:
+  push:
+    branches: ['main']
+
+jobs:
+  deploy:
+    name: Deploy web to production
+    type: deploy
+    environment: production
+    params:
+      prod: true
