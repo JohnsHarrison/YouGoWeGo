@@ -6,6 +6,7 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
+import { ScoreSummary } from '@/components/ratings';
 import { Screen } from '@/components/screen';
 import { Section } from '@/components/section';
 import { TextField } from '@/components/text-field';
@@ -77,6 +78,9 @@ export default function AccountScreen() {
           <>
             <Stack.Screen options={{ title: data.profile.display_name ?? 'Profile' }} />
             <ThemedText type="subtitle">{data.profile.display_name ?? 'Unnamed'}</ThemedText>
+            {data.profile.role === 'creator' || data.profile.role === 'restaurant' ? (
+              <ScoreSummary userId={id} />
+            ) : null}
 
             {data.creator ? (
               <CreatorDetails

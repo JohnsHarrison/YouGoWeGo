@@ -5,6 +5,7 @@ import { Card } from '@/components/card';
 import { CreatorProfileForm } from '@/components/creator-profile-form';
 import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
+import { ScoreSummary } from '@/components/ratings';
 import { RestaurantProfileForm } from '@/components/restaurant-profile-form';
 import { Screen } from '@/components/screen';
 import { Section } from '@/components/section';
@@ -26,6 +27,9 @@ export default function ProfileScreen() {
         <ThemedText type="smallBold">{session?.user.email}</ThemedText>
       </Card>
 
+      {profile && (profile.role === 'creator' || profile.role === 'restaurant') ? (
+        <ScoreSummary userId={profile.id} />
+      ) : null}
       {profile?.role === 'creator' ? <CreatorProfileForm /> : null}
       {profile?.role === 'restaurant' ? <RestaurantProfileForm /> : null}
       {profile?.role !== 'admin' ? <ContactForm /> : null}
