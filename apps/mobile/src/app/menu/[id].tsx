@@ -1,9 +1,11 @@
+import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { ChipSelect } from '@/components/chip-select';
 import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
 import { Screen } from '@/components/screen';
@@ -13,11 +15,32 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
 import { formatMoney, parseMoney } from '@/lib/collab-status';
+import { ALLERGENS, menuPhotoUrl, pickMenuPhoto, uploadMenuPhoto } from '@/lib/menu-photos';
 import { supabase } from '@/lib/supabase';
 import type { CompMenu } from '@/lib/types';
 import { useAuth } from '@/providers/auth-provider';
 
-type ItemDraft = { name: string; value: string };
+type ItemDraft = {
+  name: string;
+  value: string;
+  ingredients: string;
+  allergens: string[];
+  allergyNotes: string;
+  /** The saved photo, if any. */
+  photoPath: string | null;
+  /** A newly picked photo, uploaded when the menu is saved. */
+  newPhoto: { uri: string; mimeType: string } | null;
+};
+
+const EMPTY_ITEM: ItemDraft = {
+  name: '',
+  value: '',
+  ingredients: '',
+  allergens: [],
+  allergyNotes: '',
+  photoPath: null,
+  newPhoto: null,
+};
 
 /** Create (id = "new") or edit a comp menu. */
 export default function MenuEditorScreen() {
@@ -48,8 +71,18 @@ function Editor({ menu }: { menu: CompMenu | null }) {
   const [items, setItems] = useState<ItemDraft[]>(() => {
     const saved = [...(menu?.comp_menu_items ?? [])]
       .sort((a, b) => a.position - b.position)
-      .map((i) => ({ name: i.name, value: (i.retail_value_cents / 100).toString() }));
-    return saved.length ? saved : [{ name: '', value: '' }];
+      .map(
+        (i): ItemDraft => ({
+          name: i.name,
+          value: (i.retail_value_cents / 100).toString(),
+          ingredients: i.ingredients ?? '',
+          allergens: i.allergens ?? [],
+          allergyNotes: i.allergy_notes ?? '',
+          photoPath: i.photo_path,
+          newPhoto: null,
+        }),
+      );
+    return saved.length ? saved : [EMPTY_ITEM];
   });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -61,17 +94,40 @@ function Editor({ menu }: { menu: CompMenu | null }) {
     setItems((list) => list.map((x, i) => (i === index ? { ...x, ...change } : x)));
   }
 
+  async function choosePhoto(index: number) {
+    try {
+      const photo = await pickMenuPhoto();
+      if (photo) updateItem(index, { newPhoto: photo });
+    } catch (error) {
+      setMessage(errorMessage(error));
+    }
+  }
+
   async function save() {
     setBusy(true);
     setMessage(null);
     try {
       if (!name.trim()) throw new Error('Give the menu a name.');
       if (filled.length === 0) throw new Error('Add at least one item.');
-      const rows = filled.map((item, position) => {
-        const cents = parseMoney(item.value);
-        if (cents === null) throw new Error(`Check the price for "${item.name}".`);
-        return { name: item.name.trim(), retail_value_cents: cents, position };
-      });
+      for (const item of filled) {
+        if (parseMoney(item.value) === null) throw new Error(`Check the price for "${item.name}".`);
+      }
+      // Upload newly picked photos first, so a failed upload doesn't leave a half-saved menu.
+      const rows = [];
+      for (const [position, item] of filled.entries()) {
+        const photoPath = item.newPhoto
+          ? await uploadMenuPhoto(session!.user.id, item.newPhoto)
+          : item.photoPath;
+        rows.push({
+          name: item.name.trim(),
+          retail_value_cents: parseMoney(item.value)!,
+          position,
+          ingredients: item.ingredients.trim() || null,
+          allergens: item.allergens,
+          allergy_notes: item.allergyNotes.trim() || null,
+          photo_path: photoPath,
+        });
+      }
 
       let menuId = menu?.id;
       if (menuId) {
@@ -141,9 +197,54 @@ function Editor({ menu }: { menu: CompMenu | null }) {
                 />
               </View>
             </View>
+            <TextField
+              placeholder="Ingredients (optional)"
+              multiline
+              value={item.ingredients}
+              onChangeText={(text) => updateItem(i, { ingredients: text })}
+            />
+            <ChipSelect
+              label="Contains"
+              options={ALLERGENS}
+              selected={item.allergens}
+              onChange={(next) => updateItem(i, { allergens: next })}
+            />
+            <TextField
+              placeholder="Other allergy notes (optional), e.g. fried in shared oil"
+              value={item.allergyNotes}
+              onChangeText={(text) => updateItem(i, { allergyNotes: text })}
+            />
+            {item.newPhoto || item.photoPath ? (
+              <Image
+                source={{ uri: item.newPhoto?.uri ?? menuPhotoUrl(item.photoPath!) }}
+                style={styles.photo}
+                contentFit="cover"
+                accessibilityLabel={`Photo of ${item.name || 'this item'}`}
+              />
+            ) : null}
+            <View style={styles.row}>
+              <View style={styles.flex}>
+                <Button
+                  label={item.newPhoto || item.photoPath ? 'Change photo' : 'Add photo'}
+                  variant="secondary"
+                  disabled={busy}
+                  onPress={() => choosePhoto(i)}
+                />
+              </View>
+              {item.newPhoto || item.photoPath ? (
+                <View style={styles.flex}>
+                  <Button
+                    label="Remove photo"
+                    variant="secondary"
+                    disabled={busy}
+                    onPress={() => updateItem(i, { newPhoto: null, photoPath: null })}
+                  />
+                </View>
+              ) : null}
+            </View>
             {items.length > 1 ? (
               <Button
-                label="Remove"
+                label="Remove item"
                 variant="secondary"
                 onPress={() => setItems((list) => list.filter((_, j) => j !== i))}
               />
@@ -153,7 +254,7 @@ function Editor({ menu }: { menu: CompMenu | null }) {
         <Button
           label="Add item"
           variant="secondary"
-          onPress={() => setItems((list) => [...list, { name: '', value: '' }])}
+          onPress={() => setItems((list) => [...list, EMPTY_ITEM])}
         />
         <ThemedText type="smallBold">Total retail value: {formatMoney(total)}</ThemedText>
       </Section>
@@ -183,5 +284,13 @@ const styles = StyleSheet.create({
   },
   itemValue: {
     flex: 1,
+  },
+  flex: {
+    flex: 1,
+  },
+  photo: {
+    width: '100%',
+    aspectRatio: 4 / 3,
+    borderRadius: Spacing.two,
   },
 });

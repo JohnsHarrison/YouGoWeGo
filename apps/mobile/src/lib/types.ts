@@ -78,6 +78,10 @@ export type CompMenuItem = {
   name: string;
   retail_value_cents: number;
   position: number;
+  ingredients: string | null;
+  allergens: string[];
+  allergy_notes: string | null;
+  photo_path: string | null;
 };
 
 export type Pair = {
@@ -104,7 +108,8 @@ export type Collab = {
   status: CollabStatus;
   comp_menu_name: string;
   comp_notes: string | null;
-  comp_items: { name: string; retail_value_cents: number }[];
+  /** Copied from the comp menu when the offer was sent. Older offers lack the details. */
+  comp_items: CompItemSnapshot[];
   comp_total_cents: number;
   visit_window_start: string;
   visit_window_end: string;
@@ -118,6 +123,8 @@ export type Collab = {
   creator_post_url: string | null;
   offered_at: string;
   accepted_at: string | null;
+  visited_at: string | null;
+  delivered_at: string | null;
   approved_at: string | null;
   ended_at: string | null;
 };
@@ -134,4 +141,13 @@ export type Video = {
   expires_at: string;
   /** Set once the file has been deleted. The row stays as history. */
   deleted_at: string | null;
+};
+
+export type CompItemSnapshot = {
+  name: string;
+  retail_value_cents: number;
+  ingredients?: string | null;
+  allergens?: string[] | null;
+  allergy_notes?: string | null;
+  photo_path?: string | null;
 };
