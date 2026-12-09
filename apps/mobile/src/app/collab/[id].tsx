@@ -12,6 +12,9 @@ import { TermsCard } from '@/components/terms-card';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { DatePicker } from '@/components/date-range-picker';
+import { MenuItemDetails } from '@/components/menu-item-details';
+import { CollabRating } from '@/components/ratings';
+import { VideoPreview } from '@/components/video-preview';
 import { VideoUpload } from '@/components/video-upload';
 import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
@@ -114,6 +117,13 @@ function CollabDetails({
 
       <Actions collab={collab} terms={terms} role={role} reload={reload} />
 
+      <CollabRating
+        collab={collab}
+        role={role}
+        myId={role === 'creator' ? collab.creator_id : collab.restaurant_id}
+        otherName={names[otherId]}
+      />
+
       {collab.revision_note ? (
         <Section title="Revision note">
           <Card>
@@ -143,12 +153,7 @@ function CollabDetails({
       <Section title={`Comp menu: ${collab.comp_menu_name}`}>
         <Card>
           {collab.comp_items.map((item, i) => (
-            <View key={i} style={styles.itemRow}>
-              <ThemedText type="small">{item.name}</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                {formatMoney(item.retail_value_cents)}
-              </ThemedText>
-            </View>
+            <MenuItemDetails key={i} item={item} />
           ))}
           <View style={styles.itemRow}>
             <ThemedText type="smallBold">Total retail value</ThemedText>
@@ -208,19 +213,17 @@ function CollabDetails({
 
 function VideoRow({ video, role }: { video: Video; role: UserRole }) {
   const [message, setMessage] = useState<string | null>(null);
-  // The restaurant (and admins) can watch and download. The creator already has the
-  // original, so they can only watch what they delivered.
+  // Everyone watches in the page. The restaurant (and admins) can also download; the
+  // creator already has the original.
   const canDownload = role !== 'creator';
 
-  async function open(download: boolean) {
+  async function download() {
     setMessage(null);
     // On web, open the tab during the tap: browsers block window.open after an await.
     const tab = Platform.OS === 'web' ? window.open('', '_blank') : null;
     const { data, error } = await supabase.storage
       .from(VIDEO_BUCKET)
-      .createSignedUrl(video.storage_path, 60 * 60, {
-        download: download ? (video.file_name ?? true) : false,
-      });
+      .createSignedUrl(video.storage_path, 60 * 60, { download: video.file_name ?? true });
     if (error) {
       tab?.close();
       return setMessage(error.message);
@@ -253,9 +256,9 @@ function VideoRow({ video, role }: { video: Video; role: UserRole }) {
             Available until {formatDate(video.expires_at)}
             {role === 'restaurant' ? '. Download a copy before then to keep it.' : ''}
           </ThemedText>
-          <Button label="Watch" variant="secondary" onPress={() => open(false)} />
+          <VideoPreview key={video.storage_path} storagePath={video.storage_path} />
           {canDownload ? (
-            <Button label="Download full quality" variant="secondary" onPress={() => open(true)} />
+            <Button label="Download full quality" variant="secondary" onPress={download} />
           ) : null}
         </>
       )}
@@ -385,6 +388,10 @@ function Actions({
       content.push(
         <Card key="visit">
           <ThemedText type="smallBold">Did they come in?</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            Confirm by {formatDate(addDays(collab.visit_date, 3))}. After that it counts as a
+            missed deadline on your rating.
+          </ThemedText>
           <Button
             label="Yes, they visited"
             disabled={busy}
@@ -456,6 +463,12 @@ function Actions({
             ? 'Watch it below. Approve it, or request one revision with a note.'
             : 'This is the revised video. Approve it, or decline and close the collab.'}
         </ThemedText>
+        {collab.delivered_at ? (
+          <ThemedText type="small" themeColor="textSecondary">
+            Review by {formatDate(addDays(collab.delivered_at.slice(0, 10), 7))}. After that the
+            video is approved automatically and it counts as a missed deadline on your rating.
+          </ThemedText>
+        ) : null}
         <Button
           label="Approve"
           disabled={busy}

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "YouGoWeGo",
+    "name": "MeGoWeGo",
     "slug": "yougowego",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -36,11 +36,12 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "YouGoWeGo needs your photo library so you can pick the video to deliver to the restaurant.",
+          "photosPermission": "MeGoWeGo needs your photo library so you can pick the video to deliver to the restaurant.",
           "cameraPermission": false,
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-video"
     ],
     "experiments": {
       "typedRoutes": true,
