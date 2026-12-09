@@ -1,5 +1,5 @@
 {
-  "name": "yougowego",
+  "name": "megowego",
   "private": true,
   "scripts": {
     "app": "npm --prefix apps/mobile run start",

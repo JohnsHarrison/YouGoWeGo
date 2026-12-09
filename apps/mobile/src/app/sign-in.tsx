@@ -14,7 +14,7 @@ export default function SignInScreen() {
   return (
     <Screen
       variant="plain"
-      title="YouGoWeGo"
+      title="MeGoWeGo"
       subtitle="Restaurants pick the menu. Creators make the video. Good pairs level up.">
       {!isSupabaseConfigured ? (
         <SetupNotice />

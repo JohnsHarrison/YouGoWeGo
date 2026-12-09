@@ -1,4 +1,4 @@
-# YouGoWeGo — Creator × Restaurant Collabs
+# MeGoWeGo — Creator × Restaurant Collabs
 
 A matchmaking app where restaurants control the cost, creators get fresh content, and good
 partnerships level up. See the PRD (v2), the build roadmap and the tech stack doc for the
