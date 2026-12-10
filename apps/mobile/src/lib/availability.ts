@@ -1,0 +1,63 @@
+// A creator's weekly availability (creator_profiles.weekly_availability, migration 0011).
+
+/** 0 = Sunday ... 6 = Saturday. */
+export type DayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+/** All day, or from start to end ("HH:MM", 24-hour; "24:00" = midnight). */
+export type DayAvailability = { all_day: true } | { start: string; end: string };
+
+/** Only the days the creator is free appear. Keys are DayIndex as strings. */
+export type WeeklyAvailability = Partial<Record<`${DayIndex}`, DayAvailability>>;
+
+export const DAYS: { index: DayIndex; short: string; letter: string; name: string }[] = [
+  { index: 0, short: 'Sun', letter: 'S', name: 'Sunday' },
+  { index: 1, short: 'Mon', letter: 'M', name: 'Monday' },
+  { index: 2, short: 'Tue', letter: 'T', name: 'Tuesday' },
+  { index: 3, short: 'Wed', letter: 'W', name: 'Wednesday' },
+  { index: 4, short: 'Thu', letter: 'T', name: 'Thursday' },
+  { index: 5, short: 'Fri', letter: 'F', name: 'Friday' },
+  { index: 6, short: 'Sat', letter: 'S', name: 'Saturday' },
+];
+
+/** Every half hour from midnight to midnight: "00:00", "00:30", ... "24:00". */
+export const TIME_OPTIONS = Array.from({ length: 49 }, (_, i) => {
+  const h = Math.floor(i / 2);
+  return `${String(h).padStart(2, '0')}:${i % 2 ? '30' : '00'}`;
+});
+
+/** A new day starts as a typical afternoon-to-evening window. */
+export const DEFAULT_RANGE = { start: '11:00', end: '21:00' } as const;
+
+/** "13:30" -> "1:30 PM"; "24:00" and "00:00" -> "12:00 AM". */
+export function formatTime(time: string) {
+  const [h, m] = time.split(':').map(Number);
+  const hour = h % 24;
+  const suffix = hour < 12 ? 'AM' : 'PM';
+  return `${hour % 12 || 12}:${String(m).padStart(2, '0')} ${suffix}`;
+}
+
+export function isAllDay(day: DayAvailability): day is { all_day: true } {
+  return 'all_day' in day && day.all_day;
+}
+
+/** The first problem found, or null if every range ends after it starts. */
+export function availabilityError(value: WeeklyAvailability) {
+  for (const day of DAYS) {
+    const d = value[`${day.index}`];
+    if (d && !isAllDay(d) && d.end <= d.start) {
+      return `${day.name}: the end time must be after the start time.`;
+    }
+  }
+  return null;
+}
+
+/** One line per available day, in week order, e.g. "Sat: 11:00 AM – 3:00 PM". */
+export function describeAvailability(value: WeeklyAvailability | null | undefined) {
+  return DAYS.flatMap((day) => {
+    const d = value?.[`${day.index}`];
+    if (!d) return [];
+    return [
+      `${day.short}: ${isAllDay(d) ? 'All day' : `${formatTime(d.start)} – ${formatTime(d.end)}`}`,
+    ];
+  });
+}

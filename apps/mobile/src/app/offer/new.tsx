@@ -5,6 +5,7 @@ import { Button } from '@/components/button';
 import { ChipSelect } from '@/components/chip-select';
 import { DatePicker, DateRangePicker } from '@/components/date-range-picker';
 import { LoadView } from '@/components/load-view';
+import { MenuItemGrid } from '@/components/menu-item-details';
 import { Message } from '@/components/message';
 import { Screen } from '@/components/screen';
 import { Section } from '@/components/section';
@@ -18,11 +19,12 @@ import type { CompMenu, ContentTerms, Pair } from '@/lib/types';
 
 /** Restaurant sends a Tier 1 offer (PRD 5.5): comp menu, visit window, deadline, terms. */
 export default function NewOfferScreen() {
-  const { pair: pairId } = useLocalSearchParams<{ pair: string }>();
+  const { creator: creatorId } = useLocalSearchParams<{ creator: string }>();
 
   const { state } = useLoad(async () => {
     const [pair, menus, terms] = await Promise.all([
-      supabase.from('pairs').select('*').eq('id', pairId).single(),
+      // Set if an admin paired them or they've worked together; otherwise none yet.
+      supabase.from('pairs').select('*').eq('creator_id', creatorId).maybeSingle(),
       supabase
         .from('comp_menus')
         .select('*, comp_menu_items(*)')
@@ -35,15 +37,15 @@ export default function NewOfferScreen() {
         .limit(1)
         .single(),
     ]);
-    const pairRow = unwrap(pair) as Pair;
-    const names = await loadNames([pairRow.creator_id]);
+    const names = await loadNames([creatorId]);
     return {
-      pair: pairRow,
-      creatorName: names[pairRow.creator_id],
+      creatorId,
+      pair: unwrap(pair) as Pair | null,
+      creatorName: names[creatorId],
       menus: unwrap(menus) as CompMenu[],
       terms: unwrap(terms) as ContentTerms,
     };
-  }, [pairId]);
+  }, [creatorId]);
 
   return (
     <Screen variant="stack">
@@ -53,12 +55,14 @@ export default function NewOfferScreen() {
 }
 
 function OfferForm({
+  creatorId,
   pair,
   creatorName,
   menus,
   terms,
 }: {
-  pair: Pair;
+  creatorId: string;
+  pair: Pair | null;
   creatorName: string;
   menus: CompMenu[];
   terms: ContentTerms;
@@ -104,8 +108,8 @@ function OfferForm({
       if (!start || !end) throw new Error('Pick the first and last day of the visit window.');
       const due = deadline;
       if (!due || due <= end) throw new Error('Pick a due date after the visit window.');
-      const collabId = await rpc('send_offer', {
-        pair: pair.id,
+      const collabId = await rpc('send_offer_to_creator', {
+        creator: creatorId,
         menu: menuId,
         window_start: start,
         window_end: end,
@@ -133,13 +137,17 @@ function OfferForm({
           }}
         />
         {menu ? (
-          <ThemedText type="small" themeColor="textSecondary">
-            {(menu.comp_menu_items ?? []).map((i) => i.name).join(', ')} ·{' '}
-            {formatMoney(
-              (menu.comp_menu_items ?? []).reduce((sum, i) => sum + i.retail_value_cents, 0),
-            )}{' '}
-            retail
-          </ThemedText>
+          <>
+            <MenuItemGrid
+              items={[...(menu.comp_menu_items ?? [])].sort((a, b) => a.position - b.position)}
+            />
+            <ThemedText type="smallBold">
+              Total retail value:{' '}
+              {formatMoney(
+                (menu.comp_menu_items ?? []).reduce((sum, i) => sum + i.retail_value_cents, 0),
+              )}
+            </ThemedText>
+          </>
         ) : null}
       </Section>
 
@@ -174,7 +182,8 @@ function OfferForm({
       </Section>
 
       <ThemedText type="small" themeColor="textSecondary">
-        Tier {pair.tier} · The creator sees the menu and terms before accepting.
+        Tier {pair?.tier ?? 1} · The creator sees the menu and terms before accepting.
+        {pair ? '' : ' If they accept, you’re paired with them.'}
       </ThemedText>
       {message ? <Message>{message}</Message> : null}
       <Button

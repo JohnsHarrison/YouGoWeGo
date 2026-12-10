@@ -4,6 +4,7 @@ import { Linking, Platform, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { CollabProgress } from '@/components/collab-progress';
 import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
 import { Screen } from '@/components/screen';
@@ -12,12 +13,13 @@ import { TermsCard } from '@/components/terms-card';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { DatePicker } from '@/components/date-range-picker';
-import { MenuItemDetails } from '@/components/menu-item-details';
+import { MenuItemGrid } from '@/components/menu-item-details';
 import { CollabRating } from '@/components/ratings';
 import { VideoPreview } from '@/components/video-preview';
 import { VideoUpload } from '@/components/video-upload';
 import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
+import { type AvatarInfo, loadAvatars } from '@/lib/avatar';
 import {
   addDays,
   formatDate,
@@ -43,6 +45,8 @@ type CollabData = {
   names: Record<string, string>;
   /** The other side's contact details; only readable once the offer is accepted. */
   contact: { email: string | null; phone: string | null } | null;
+  /** Both sides' profile pictures, for the progress bar. */
+  avatars: Record<string, AvatarInfo>;
 };
 
 /** One collab, start to finish (PRD 5.5): details, status, and the next action. */
@@ -56,12 +60,13 @@ export default function CollabScreen() {
       await supabase.from('collabs').select('*').eq('id', id).single(),
     ) as Collab;
     const otherId = role === 'creator' ? collab.restaurant_id : collab.creator_id;
-    const [terms, acceptances, videos, names, contact] = await Promise.all([
+    const [terms, acceptances, videos, names, contact, avatars] = await Promise.all([
       supabase.from('content_terms').select('*').eq('version', collab.terms_version).single(),
       supabase.from('collab_terms_acceptances').select('user_id, accepted_at').eq('collab_id', id),
       supabase.from('videos').select('*').eq('collab_id', id).order('version'),
       loadNames([collab.restaurant_id, collab.creator_id]),
       supabase.from('contact_details').select('email, phone').eq('user_id', otherId).maybeSingle(),
+      loadAvatars([collab.restaurant_id, collab.creator_id]),
     ]);
     return {
       collab,
@@ -70,6 +75,7 @@ export default function CollabScreen() {
       videos: unwrap(videos) as Video[],
       names,
       contact: role === 'admin' ? null : unwrap(contact),
+      avatars,
     };
   }, [id]);
 
@@ -105,6 +111,7 @@ function CollabDetails({
         <ThemedText themeColor="textSecondary">
           Tier {collab.tier} · {STATUS_LABELS[collab.status]}
         </ThemedText>
+        <CollabProgress collab={collab} avatars={data.avatars} names={names} />
         <ThemedText type="smallBold">{nextStepText(collab, role)}</ThemedText>
         {role !== 'admin' ? (
           <Button
@@ -151,10 +158,8 @@ function CollabDetails({
       ) : null}
 
       <Section title={`Comp menu: ${collab.comp_menu_name}`}>
+        <MenuItemGrid items={collab.comp_items} />
         <Card>
-          {collab.comp_items.map((item, i) => (
-            <MenuItemDetails key={i} item={item} />
-          ))}
           <View style={styles.itemRow}>
             <ThemedText type="smallBold">Total retail value</ThemedText>
             <ThemedText type="smallBold">{formatMoney(collab.comp_total_cents)}</ThemedText>
@@ -286,6 +291,8 @@ function Actions({
     collab.visit_window_start > today ? collab.visit_window_start : today;
   const windowPassed = firstVisitDay > collab.visit_window_end;
   const [visitDate, setVisitDate] = useState<string | null>(null);
+  const [rescheduling, setRescheduling] = useState(false);
+  const [newVisitDate, setNewVisitDate] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [note, setNote] = useState('');
   const [newDeadline, setNewDeadline] = useState(
@@ -302,8 +309,10 @@ function Actions({
       await rpc(name, { collab: collab.id, ...args });
       setNote('');
       reload();
+      return true;
     } catch (error) {
       setMessage(errorMessage(error));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -404,6 +413,54 @@ function Actions({
             onPress={() => act('confirm_visit', { showed_up: false })}
           />
         </Card>,
+      );
+    }
+    if (isCreator && !windowPassed) {
+      content.push(
+        rescheduling ? (
+          <Card key="reschedule">
+            <ThemedText type="smallBold">Pick a new visit day</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              The restaurant can host you {formatDate(collab.visit_window_start)} –{' '}
+              {formatDate(collab.visit_window_end)}. Your video is still due{' '}
+              {formatDate(collab.delivery_deadline)}, marked in red.
+            </ThemedText>
+            <DatePicker
+              value={newVisitDate}
+              onChange={setNewVisitDate}
+              minDate={firstVisitDay}
+              maxDate={collab.visit_window_end}
+              markers={[{ day: collab.delivery_deadline, label: 'Video due' }]}
+              describe={(day) => `Visit on ${formatDate(day)}`}
+            />
+            <Button
+              label="Save new date"
+              disabled={busy || !newVisitDate || newVisitDate === collab.visit_date}
+              onPress={async () => {
+                if (await act('reschedule_visit', { new_visit_date: newVisitDate })) {
+                  setRescheduling(false);
+                }
+              }}
+            />
+            <Button
+              label="Keep my current date"
+              variant="secondary"
+              disabled={busy}
+              onPress={() => setRescheduling(false)}
+            />
+          </Card>
+        ) : (
+          <Button
+            key="reschedule"
+            label="Reschedule visit"
+            variant="secondary"
+            disabled={busy}
+            onPress={() => {
+              setNewVisitDate(collab.visit_date);
+              setRescheduling(true);
+            }}
+          />
+        ),
       );
     }
     if (role !== 'admin') {

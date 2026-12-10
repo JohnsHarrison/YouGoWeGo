@@ -1,20 +1,25 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { AvatarPicker } from '@/components/avatar';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ChipSelect } from '@/components/chip-select';
+import { CityStateField } from '@/components/city-state-field';
 import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
 import { Section } from '@/components/section';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
+import { WeeklyAvailabilityPicker } from '@/components/weekly-availability-picker';
 import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
+import { availabilityError, type WeeklyAvailability } from '@/lib/availability';
 import { parseCount } from '@/lib/collab-status';
 import { isWebUrl } from '@/lib/links';
 import { CUISINES, PLATFORMS } from '@/lib/options';
 import { supabase } from '@/lib/supabase';
+import { splitCityState } from '@/lib/us-states';
 import type { CreatorPlatform, CreatorProfile, PortfolioSample } from '@/lib/types';
 import { useAuth } from '@/providers/auth-provider';
 
@@ -72,6 +77,7 @@ function Form({
   const [cuisineNotes, setCuisineNotes] = useState(p?.cuisine_notes ?? '');
   const [city, setCity] = useState(p?.city ?? '');
   const [availability, setAvailability] = useState(p?.availability ?? '');
+  const [weekly, setWeekly] = useState<WeeklyAvailability>(p?.weekly_availability ?? {});
   const [bio, setBio] = useState(p?.bio ?? '');
   const [platforms, setPlatforms] = useState<PlatformDraft[]>(
     initial.platforms.length > 0
@@ -102,12 +108,16 @@ function Form({
     setBusy(true);
     setMessage(null);
     try {
+      if (!displayName.trim()) throw new Error('Enter your name.');
       const filledPlatforms = platforms.filter((x) => x.handle.trim());
       const filledSamples = samples.filter((s) => s.url.trim());
       const platformNames = filledPlatforms.map((x) => x.platform);
       if (new Set(platformNames).size !== platformNames.length) {
         throw new Error('Each platform can only be listed once.');
       }
+      if (city.trim() && !splitCityState(city).state) throw new Error('Pick the state for your city.');
+      const timeProblem = availabilityError(weekly);
+      if (timeProblem) throw new Error(timeProblem);
       const badSample = filledSamples.find((s) => !isWebUrl(s.url));
       if (badSample) {
         throw new Error(`"${badSample.url.trim()}" isn't a link. Use the full https:// address.`);
@@ -116,7 +126,7 @@ function Form({
       unwrap(
         await supabase
           .from('profiles')
-          .update({ display_name: displayName.trim() || null })
+          .update({ display_name: displayName.trim() })
           .eq('id', userId),
       );
       unwrap(
@@ -126,6 +136,7 @@ function Form({
           cuisine_notes: cuisineNotes.trim() || null,
           city: city.trim() || null,
           availability: availability.trim() || null,
+          weekly_availability: weekly,
           bio: bio.trim() || null,
           updated_at: new Date().toISOString(),
         }),
@@ -168,7 +179,14 @@ function Form({
 
   return (
     <View style={styles.form}>
-      <TextField label="Your name" value={displayName} onChangeText={setDisplayName} />
+      <AvatarPicker userId={userId} kind="creator" />
+      <TextField
+        label="Your name (required)"
+        value={displayName}
+        onChangeText={setDisplayName}
+        autoComplete="name"
+        textContentType="name"
+      />
 
       <Section title="Food you love">
         <ChipSelect options={CUISINES} selected={cuisines} onChange={setCuisines} />
@@ -248,10 +266,12 @@ function Form({
       </Section>
 
       <Section title="Where and when">
-        <TextField label="City or area" placeholder="Austin, TX" value={city} onChangeText={setCity} />
+        <CityStateField value={city} onChange={setCity} />
+        <ThemedText type="smallBold">When are you free?</ThemedText>
+        <WeeklyAvailabilityPicker value={weekly} onChange={setWeekly} />
         <TextField
-          label="General availability"
-          placeholder="Weeknights after 6, weekends anytime"
+          label="Availability notes (optional)"
+          placeholder="e.g. Not free the first week of the month"
           value={availability}
           onChangeText={setAvailability}
         />

@@ -13,28 +13,26 @@ import { VIDEO_BUCKET } from '@/lib/video-common';
  */
 export function VideoPreview({ storagePath }: { storagePath: string }) {
   const [error, setError] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
-  // Start empty; the signed link arrives a moment later.
-  const player = useVideoPlayer(null);
+  const [url, setUrl] = useState<string | null>(null);
 
   useEffect(() => {
     // Callers key this component by storagePath, so a new file starts with fresh state.
     let cancelled = false;
-    (async () => {
-      const { data, error: linkError } = await supabase.storage
-        .from(VIDEO_BUCKET)
-        .createSignedUrl(storagePath, 60 * 60);
-      if (cancelled) return;
-      if (linkError) return setError(linkError.message);
-      await player.replaceAsync({ uri: data.signedUrl });
-      if (!cancelled) setReady(true);
-    })().catch((e: unknown) => {
-      if (!cancelled) setError(e instanceof Error ? e.message : 'The video could not be loaded.');
-    });
+    supabase.storage
+      .from(VIDEO_BUCKET)
+      .createSignedUrl(storagePath, 60 * 60)
+      .then(({ data, error: linkError }) => {
+        if (cancelled) return;
+        if (linkError) setError(linkError.message);
+        else setUrl(data.signedUrl);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : 'The video could not be loaded.');
+      });
     return () => {
       cancelled = true;
     };
-  }, [player, storagePath]);
+  }, [storagePath]);
 
   if (error) {
     return (
@@ -44,6 +42,25 @@ export function VideoPreview({ storagePath }: { storagePath: string }) {
     );
   }
 
+  if (!url) {
+    return (
+      <View style={[styles.frame, styles.loading]}>
+        <ActivityIndicator color="#fff" />
+      </View>
+    );
+  }
+
+  return <LocalVideoPreview uri={url} />;
+}
+
+/**
+ * Plays the video at `uri` (a file on the device or a link). It waits for the viewer to
+ * press play. Callers key this by uri, so a different file starts a fresh player.
+ */
+export function LocalVideoPreview({ uri }: { uri: string }) {
+  // Built with its source rather than swapping one in later: on the web, swapping in a
+  // source starts playback on its own.
+  const player = useVideoPlayer(uri, (p) => p.pause());
   return (
     <View style={styles.frame}>
       <VideoView
@@ -54,11 +71,6 @@ export function VideoPreview({ storagePath }: { storagePath: string }) {
         fullscreenOptions={{ enable: true }}
         playsInline
       />
-      {!ready ? (
-        <View style={styles.loading} pointerEvents="none">
-          <ActivityIndicator color="#fff" />
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -78,7 +90,6 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   loading: {
-    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
   },

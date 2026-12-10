@@ -37,6 +37,49 @@ function stars(n: number) {
   return '★'.repeat(n) + '☆'.repeat(5 - n);
 }
 
+/** A trust score's color: green from 4.0, and under 3.0 a warning that gets more serious as it drops. */
+function scoreColor(score: number, theme: ReturnType<typeof useTheme>) {
+  if (score < 2.0) return theme.danger; // 1.9 and below
+  if (score < 2.5) return theme.warning; // 2.0–2.4
+  if (score < 3.0) return theme.caution; // 2.5–2.9
+  if (score >= 4.0) return theme.success; // 4.0 and up
+  return theme.text; // 3.0–3.9
+}
+
+/** "Trust score 4.3 ★", or "⚠ 2.7 ★" in yellow, orange or red when it's below 3.0. */
+export function TrustScore({ score }: { score: number | null }) {
+  const theme = useTheme();
+  if (score === null) {
+    return (
+      <ThemedText type="small" themeColor="textSecondary">
+        Trust score: new, no ratings yet
+      </ThemedText>
+    );
+  }
+  const low = score < 3.0;
+  return (
+    <ThemedText type="small" themeColor="textSecondary">
+      Trust score:{' '}
+      <ThemedText type="smallBold" style={{ color: scoreColor(score, theme) }}>
+        {low ? '⚠ ' : ''}
+        {score.toFixed(1)} ★
+      </ThemedText>
+    </ThemedText>
+  );
+}
+
+/** Each user's trust score (null = no ratings yet), by user id. */
+export async function loadScores(userIds: string[]) {
+  const entries = await Promise.all(
+    [...new Set(userIds)].map(async (id) => {
+      const rows = (await rpc('user_score', { target: id })) as Score[] | null;
+      const score = rows?.[0]?.score;
+      return [id, score === null || score === undefined ? null : Number(score)] as const;
+    }),
+  );
+  return Object.fromEntries(entries) as Record<string, number | null>;
+}
+
 /** "4.3 ★ · 12 ratings · 1 missed deadline" for a creator or restaurant. */
 export function ScoreSummary({ userId }: { userId: string }) {
   const { state } = useLoad(async () => {

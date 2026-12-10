@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { AddressField } from '@/components/address-field';
+import { AvatarPicker } from '@/components/avatar';
 import { Button } from '@/components/button';
 import { ChipSelect } from '@/components/chip-select';
 import { LoadView } from '@/components/load-view';
@@ -102,8 +104,17 @@ function Form({
   return (
     <View style={styles.form}>
       <Section title="Your restaurant">
+        <AvatarPicker userId={userId} kind="restaurant" />
         <TextField label="Name" value={name} onChangeText={setName} />
-        <TextField label="Address" value={address} onChangeText={setAddress} />
+        <AddressField
+          label="Address"
+          value={address}
+          onChangeText={setAddress}
+          // Fill in the city too, as "Austin, TX".
+          onPick={(s) => {
+            if (s.city) setCity(s.state ? `${s.city}, ${s.state}` : s.city);
+          }}
+        />
         <TextField label="City" placeholder="Austin, TX" value={city} onChangeText={setCity} />
       </Section>
 

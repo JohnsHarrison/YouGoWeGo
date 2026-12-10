@@ -8,13 +8,14 @@ import { Card } from '@/components/card';
 import { ChipSelect } from '@/components/chip-select';
 import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
+import { MoneyField } from '@/components/money-field';
 import { Screen } from '@/components/screen';
 import { Section } from '@/components/section';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
-import { formatMoney, parseMoney } from '@/lib/collab-status';
+import { formatMoney } from '@/lib/collab-status';
 import { ALLERGENS, menuPhotoUrl, pickMenuPhoto, uploadMenuPhoto } from '@/lib/menu-photos';
 import { supabase } from '@/lib/supabase';
 import type { CompMenu } from '@/lib/types';
@@ -22,7 +23,8 @@ import { useAuth } from '@/providers/auth-provider';
 
 type ItemDraft = {
   name: string;
-  value: string;
+  /** Retail price in cents; null until one is entered. */
+  cents: number | null;
   ingredients: string;
   allergens: string[];
   allergyNotes: string;
@@ -34,7 +36,7 @@ type ItemDraft = {
 
 const EMPTY_ITEM: ItemDraft = {
   name: '',
-  value: '',
+  cents: null,
   ingredients: '',
   allergens: [],
   allergyNotes: '',
@@ -74,7 +76,7 @@ function Editor({ menu }: { menu: CompMenu | null }) {
       .map(
         (i): ItemDraft => ({
           name: i.name,
-          value: (i.retail_value_cents / 100).toString(),
+          cents: i.retail_value_cents,
           ingredients: i.ingredients ?? '',
           allergens: i.allergens ?? [],
           allergyNotes: i.allergy_notes ?? '',
@@ -88,7 +90,7 @@ function Editor({ menu }: { menu: CompMenu | null }) {
   const [message, setMessage] = useState<string | null>(null);
 
   const filled = items.filter((i) => i.name.trim());
-  const total = filled.reduce((sum, i) => sum + (parseMoney(i.value) ?? 0), 0);
+  const total = filled.reduce((sum, i) => sum + (i.cents ?? 0), 0);
 
   function updateItem(index: number, change: Partial<ItemDraft>) {
     setItems((list) => list.map((x, i) => (i === index ? { ...x, ...change } : x)));
@@ -110,7 +112,7 @@ function Editor({ menu }: { menu: CompMenu | null }) {
       if (!name.trim()) throw new Error('Give the menu a name.');
       if (filled.length === 0) throw new Error('Add at least one item.');
       for (const item of filled) {
-        if (parseMoney(item.value) === null) throw new Error(`Check the price for "${item.name}".`);
+        if (item.cents === null) throw new Error(`Enter a price for "${item.name.trim()}".`);
       }
       // Upload newly picked photos first, so a failed upload doesn't leave a half-saved menu.
       const rows = [];
@@ -120,7 +122,7 @@ function Editor({ menu }: { menu: CompMenu | null }) {
           : item.photoPath;
         rows.push({
           name: item.name.trim(),
-          retail_value_cents: parseMoney(item.value)!,
+          retail_value_cents: item.cents!,
           position,
           ingredients: item.ingredients.trim() || null,
           allergens: item.allergens,
@@ -189,11 +191,10 @@ function Editor({ menu }: { menu: CompMenu | null }) {
                 />
               </View>
               <View style={styles.itemValue}>
-                <TextField
-                  placeholder="$ retail"
-                  keyboardType="decimal-pad"
-                  value={item.value}
-                  onChangeText={(text) => updateItem(i, { value: text })}
+                <MoneyField
+                  accessibilityLabel={`Retail price${item.name.trim() ? ` of ${item.name.trim()}` : ''}`}
+                  value={item.cents}
+                  onChange={(cents) => updateItem(i, { cents })}
                 />
               </View>
             </View>

@@ -31,6 +31,7 @@ const MESSAGES: Record<string, { subject: string; body: string }> = {
   paired: { subject: 'You have a new match', body: "You've been paired for a collab. Open the app to see who." },
   offer_received: { subject: 'New collab offer', body: 'A restaurant sent you a collab offer. Review the menu and terms in the app.' },
   offer_accepted: { subject: 'Your offer was accepted', body: 'The creator accepted your offer and picked a visit date.' },
+  visit_rescheduled: { subject: 'A visit was rescheduled', body: 'The creator moved their visit to a new day. Open the app to see the date.' },
   offer_declined: { subject: 'Your offer was declined', body: 'The creator declined your offer.' },
   collab_cancelled: { subject: 'A collab was cancelled', body: 'A collab you were part of was cancelled.' },
   visit_confirmed: { subject: 'Visit confirmed: your video is due', body: 'The restaurant confirmed your visit. Upload your video in the app by the deadline.' },

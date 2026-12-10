@@ -20,6 +20,12 @@ export const Colors = {
     accentSoft: '#E6F0FD',
     /** Deadlines, e.g. the "Video due" day on a calendar. */
     danger: '#D93025',
+    /** Low trust scores: 2.5–2.9 (darkened so it reads on white). */
+    caution: '#A67C00',
+    /** Low trust scores: 2.0–2.4. */
+    warning: '#D9640D',
+    /** Finished, e.g. a completed collab's progress bar. */
+    success: '#1E8E4E',
   },
   dark: {
     text: '#ffffff',
@@ -30,6 +36,9 @@ export const Colors = {
     accent: '#4A8EF0',
     accentSoft: '#1B2A40',
     danger: '#F2665A',
+    caution: '#F5C518',
+    warning: '#FF9A3D',
+    success: '#3DDC84',
   },
 } as const;
 

@@ -5,6 +5,7 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Message } from '@/components/message';
 import { ThemedText } from '@/components/themed-text';
+import { LocalVideoPreview } from '@/components/video-preview';
 import { errorMessage } from '@/hooks/use-load';
 import { rpc, supabase } from '@/lib/supabase';
 import { uploadVideo } from '@/lib/upload-video';
@@ -112,9 +113,12 @@ export function VideoUpload({
       </ThemedText>
 
       {video ? (
-        <ThemedText type="small">
-          {video.fileName} {formatSize(video.size)}
-        </ThemedText>
+        <>
+          <ThemedText type="small">
+            {video.fileName} {formatSize(video.size)}
+          </ThemedText>
+          <LocalVideoPreview key={video.uri} uri={video.uri} />
+        </>
       ) : null}
 
       {!uploading ? (

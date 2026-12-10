@@ -1,7 +1,8 @@
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
+import { Avatar } from '@/components/avatar';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { LoadView } from '@/components/load-view';
@@ -11,7 +12,10 @@ import { Screen } from '@/components/screen';
 import { Section } from '@/components/section';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
+import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
+import { describeAvailability } from '@/lib/availability';
+import type { AvatarInfo } from '@/lib/avatar';
 import { formatDate } from '@/lib/collab-status';
 import { openUserLink } from '@/lib/links';
 import { loadAdminNames } from '@/lib/queries';
@@ -39,10 +43,10 @@ export default function AccountScreen() {
     const profile = unwrap(
       await supabase
         .from('profiles')
-        .select('id, role, approval_status, display_name, review_note')
+        .select('id, role, approval_status, display_name, review_note, avatar_path, avatar_bg, avatar_fg')
         .eq('id', id)
         .single(),
-    ) as Profile;
+    ) as Profile & AvatarInfo;
     // Only returned when contact sharing is allowed (accepted collab, or admin).
     const contact = unwrap(
       await supabase.from('contact_details').select('email, phone').eq('user_id', id).maybeSingle(),
@@ -77,7 +81,14 @@ export default function AccountScreen() {
         {(data) => (
           <>
             <Stack.Screen options={{ title: data.profile.display_name ?? 'Profile' }} />
-            <ThemedText type="subtitle">{data.profile.display_name ?? 'Unnamed'}</ThemedText>
+            <View style={styles.header}>
+              {data.profile.role === 'creator' || data.profile.role === 'restaurant' ? (
+                <Avatar info={data.profile} kind={data.profile.role} size={72} />
+              ) : null}
+              <ThemedText type="subtitle" style={styles.headerName}>
+                {data.profile.display_name ?? 'Unnamed'}
+              </ThemedText>
+            </View>
             {data.profile.role === 'creator' || data.profile.role === 'restaurant' ? (
               <ScoreSummary userId={id} />
             ) : null}
@@ -220,7 +231,12 @@ function CreatorDetails({
           value={[creator.cuisines.join(', '), creator.cuisine_notes].filter(Boolean).join(' · ')}
         />
         <Field label="City" value={creator.city} />
-        <Field label="Availability" value={creator.availability} />
+        <Field
+          label="Availability"
+          value={[...describeAvailability(creator.weekly_availability), creator.availability]
+            .filter(Boolean)
+            .join('\n')}
+        />
         <Field label="Bio" value={creator.bio} />
       </Section>
     </>
@@ -282,3 +298,14 @@ function ReviewActions({ userId, onDone }: { userId: string; onDone: () => void 
     </Section>
   );
 }
+
+const styles = StyleSheet.create({
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
+  headerName: {
+    flex: 1,
+  },
+});

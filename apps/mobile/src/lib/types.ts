@@ -1,3 +1,5 @@
+import type { WeeklyAvailability } from '@/lib/availability';
+
 // Row shapes for the tables the app reads. Mirrors supabase/migrations/0001_init.sql.
 
 export type UserRole = 'creator' | 'restaurant' | 'admin';
@@ -30,6 +32,7 @@ export type CreatorProfile = {
   cuisine_notes: string | null;
   city: string | null;
   availability: string | null;
+  weekly_availability: WeeklyAvailability | null;
   bio: string | null;
 };
 
@@ -101,7 +104,8 @@ export type ContentTerms = {
 
 export type Collab = {
   id: string;
-  pair_id: string;
+  /** Empty until the creator accepts, unless an admin paired them first. */
+  pair_id: string | null;
   restaurant_id: string;
   creator_id: string;
   tier: number;
