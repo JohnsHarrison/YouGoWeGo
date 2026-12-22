@@ -1,4 +1,4 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, type Href, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
@@ -36,27 +36,34 @@ function RootStack() {
   const approved = isAdmin || profile?.approval_status === 'approved';
   const pending = !isAdmin && profile?.approval_status === 'pending';
   const signedIn = Boolean(session && profile);
+  // Signed-out visitors who open a signed-in page land on the public home page. Signed-in
+  // users keep the default: the first screen they're allowed to see.
+  const toWelcome: Href | undefined = signedIn ? undefined : '/welcome';
 
   return (
     <Stack screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}>
       <Stack.Protected guard={!signedIn}>
+        <Stack.Screen name="welcome" options={{ headerShown: false }} />
+        <Stack.Screen name="restaurant/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+        <Stack.Screen name="sign-up" options={{ headerShown: false }} />
       </Stack.Protected>
 
-      <Stack.Protected guard={signedIn && !approved && !pending}>
+      <Stack.Protected guard={signedIn && !approved && !pending} redirectTo={toWelcome}>
         <Stack.Screen name="onboarding" options={{ headerShown: false }} />
       </Stack.Protected>
 
-      <Stack.Protected guard={signedIn && pending}>
+      <Stack.Protected guard={signedIn && pending} redirectTo={toWelcome}>
         <Stack.Screen name="pending" options={{ headerShown: false }} />
       </Stack.Protected>
 
-      <Stack.Protected guard={signedIn && approved}>
+      <Stack.Protected guard={signedIn && approved} redirectTo={toWelcome}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="collab/[id]" options={{ title: 'Collab' }} />
         <Stack.Screen name="offer/new" options={{ title: 'New offer' }} />
         <Stack.Screen name="menu/[id]" options={{ title: 'Comp menu' }} />
         <Stack.Screen name="account/[id]" options={{ title: 'Profile' }} />
+        <Stack.Screen name="creator-history/[id]" options={{ title: 'Collab history' }} />
       </Stack.Protected>
     </Stack>
   );
