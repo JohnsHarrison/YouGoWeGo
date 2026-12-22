@@ -1,3 +1,4 @@
+import { type Href, router } from 'expo-router';
 import { useState } from 'react';
 
 import { Button } from '@/components/button';
@@ -5,6 +6,7 @@ import { Message } from '@/components/message';
 import { Screen } from '@/components/screen';
 import { SetupNotice } from '@/components/setup-notice';
 import { TextField } from '@/components/text-field';
+import { goBack } from '@/lib/navigation';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/auth-provider';
 
@@ -27,6 +29,13 @@ export default function SignInScreen() {
       ) : (
         <SignInForm />
       )}
+      {!session ? (
+        <Button
+          label="← Browse restaurants"
+          variant="secondary"
+          onPress={() => goBack('/welcome' as Href)}
+        />
+      ) : null}
     </Screen>
   );
 }
@@ -37,21 +46,14 @@ function SignInForm() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  async function submit(mode: 'signIn' | 'signUp') {
+  async function signIn() {
     setBusy(true);
     setMessage(null);
-    const credentials = { email: email.trim(), password };
-    const { data, error } =
-      mode === 'signIn'
-        ? await supabase.auth.signInWithPassword(credentials)
-        : await supabase.auth.signUp(credentials);
-    setBusy(false);
-
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    // On success, stay busy: this screen goes away once the profile has loaded.
     if (error) {
+      setBusy(false);
       setMessage(error.message);
-    } else if (!data.session) {
-      // Sign-up succeeded but the project requires email confirmation first.
-      setMessage('Check your email to confirm your account, then sign in.');
     }
   }
 
@@ -75,12 +77,11 @@ function SignInForm() {
         onChangeText={setPassword}
       />
       {message ? <Message>{message}</Message> : null}
-      <Button label="Sign in" disabled={!canSubmit} onPress={() => submit('signIn')} />
+      <Button label={busy ? 'Signing in…' : 'Sign in'} disabled={!canSubmit} onPress={signIn} />
       <Button
         label="Create account"
         variant="secondary"
-        disabled={!canSubmit}
-        onPress={() => submit('signUp')}
+        onPress={() => router.push('/sign-up')}
       />
     </>
   );

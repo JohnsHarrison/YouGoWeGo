@@ -54,16 +54,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isSupabaseConfigured) return;
 
+    // Only the newest auth change is applied, even if an older profile lookup finishes later.
+    let latest = 0;
     const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
+      const request = ++latest;
       // Don't await Supabase calls inside this callback; it can deadlock the client.
       setTimeout(async () => {
-        setProfile(nextSession ? await fetchProfile(nextSession.user.id) : null);
+        const nextProfile = nextSession ? await fetchProfile(nextSession.user.id) : null;
+        if (request !== latest) return;
+        // Session and profile change together, so screens never see a signed-in user
+        // whose profile is still loading (and mistake it for a missing profile).
+        setSession(nextSession);
+        setProfile(nextProfile);
         setLoading(false);
       }, 0);
     });
 
-    return () => data.subscription.unsubscribe();
+    return () => {
+      latest++;
+      data.subscription.unsubscribe();
+    };
   }, []);
 
   const userId = session?.user.id;

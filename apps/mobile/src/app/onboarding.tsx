@@ -1,13 +1,16 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { CreatorProfileForm } from '@/components/creator-profile-form';
 import { Message } from '@/components/message';
+import { hasHours, NoHoursWarning } from '@/components/no-hours-warning';
 import { RestaurantProfileForm } from '@/components/restaurant-profile-form';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { errorMessage } from '@/hooks/use-load';
+import { errorMessage, unwrap } from '@/hooks/use-load';
+import type { WeeklyAvailability } from '@/lib/availability';
 import { rpc, supabase } from '@/lib/supabase';
 import type { UserRole } from '@/lib/types';
 import { useAuth } from '@/providers/auth-provider';
@@ -18,16 +21,37 @@ export default function OnboardingScreen() {
 }
 
 function RoleStep() {
-  const { refreshProfile } = useAuth();
+  const { session, refreshProfile } = useAuth();
   const [message, setMessage] = useState<string | null>(null);
 
-  async function choose(role: UserRole) {
-    try {
+  // The role picked on the sign-up page, saved with the account.
+  const picked = session?.user.user_metadata?.role;
+  const signUpRole: UserRole | null =
+    picked === 'creator' || picked === 'restaurant' ? picked : null;
+
+  const save = useCallback(
+    async (role: UserRole) => {
       await rpc('choose_role', { new_role: role });
       await refreshProfile();
-    } catch (error) {
-      setMessage(errorMessage(error));
-    }
+    },
+    [refreshProfile],
+  );
+
+  function choose(role: UserRole) {
+    save(role).catch((error) => setMessage(errorMessage(error)));
+  }
+
+  useEffect(() => {
+    if (!signUpRole) return;
+    save(signUpRole).catch((error) => setMessage(errorMessage(error)));
+  }, [signUpRole, save]);
+
+  if (signUpRole && !message) {
+    return (
+      <Screen variant="plain" title="Welcome">
+        <ActivityIndicator />
+      </Screen>
+    );
   }
 
   return (
@@ -59,11 +83,27 @@ function ProfileStep({ role }: { role: UserRole }) {
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // A creator submitting without the days they're free sees a warning first.
+  const [noHoursWarned, setNoHoursWarned] = useState(false);
 
   async function submit() {
     setBusy(true);
     setMessage(null);
     try {
+      if (role === 'creator' && !noHoursWarned && profile) {
+        const saved = unwrap(
+          await supabase
+            .from('creator_profiles')
+            .select('weekly_availability')
+            .eq('user_id', profile.id)
+            .maybeSingle(),
+        ) as { weekly_availability: WeeklyAvailability | null } | null;
+        if (saved && !hasHours(saved.weekly_availability)) {
+          setNoHoursWarned(true);
+          setBusy(false);
+          return;
+        }
+      }
       await rpc('submit_for_review');
       await refreshProfile();
     } catch (error) {
@@ -87,14 +127,26 @@ function ProfileStep({ role }: { role: UserRole }) {
       ) : null}
 
       {role === 'creator' ? (
-        <CreatorProfileForm onSaved={() => setSaved(true)} />
+        <CreatorProfileForm
+          onSaved={() => {
+            setSaved(true);
+            setNoHoursWarned(false);
+          }}
+        />
       ) : (
         <RestaurantProfileForm onSaved={() => setSaved(true)} />
       )}
 
       {message ? <Message>{message}</Message> : null}
+      {noHoursWarned ? (
+        <NoHoursWarning>
+          <ThemedText type="small" themeColor="textSecondary">
+            You can still submit now and add your availability later.
+          </ThemedText>
+        </NoHoursWarning>
+      ) : null}
       <Button
-        label={busy ? 'Submitting…' : 'Submit for review'}
+        label={busy ? 'Submitting…' : noHoursWarned ? 'Submit anyway' : 'Submit for review'}
         variant={saved ? 'primary' : 'secondary'}
         disabled={busy}
         onPress={submit}
