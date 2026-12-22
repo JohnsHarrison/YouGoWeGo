@@ -6,6 +6,7 @@ import {
   TabTriggerSlotProps,
   TabListProps,
 } from 'expo-router/ui';
+import type { Href } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { Pressable, View, StyleSheet } from 'react-native';
 
@@ -29,6 +30,11 @@ export default function AppTabs() {
           {profile?.role === 'restaurant' ? (
             <TabTrigger name="menus" href="/menus" asChild>
               <TabButton>Menus</TabButton>
+            </TabTrigger>
+          ) : null}
+          {profile?.role === 'restaurant' ? (
+            <TabTrigger name="showcase" href={'/showcase' as Href} asChild>
+              <TabButton>Showcase</TabButton>
             </TabTrigger>
           ) : null}
           <TabTrigger name="profile" href="/profile" asChild>

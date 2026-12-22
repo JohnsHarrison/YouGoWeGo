@@ -24,6 +24,11 @@ export default function AppTabs() {
         <NativeTabs.Trigger.Icon sf="fork.knife" md="restaurant_menu" />
       </NativeTabs.Trigger>
 
+      <NativeTabs.Trigger name="showcase" hidden={profile?.role !== 'restaurant'}>
+        <NativeTabs.Trigger.Label>Showcase</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="play.rectangle.on.rectangle" md="video_library" />
+      </NativeTabs.Trigger>
+
       <NativeTabs.Trigger name="profile">
         <NativeTabs.Trigger.Label>Profile</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="person.crop.circle" md="person" />

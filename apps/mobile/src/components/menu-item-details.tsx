@@ -15,18 +15,31 @@ const PHOTO_SIZE = 96;
  * Comp menu items as cards: name, a short description and the price on the left, a
  * square photo on the right. Two per row when there's room, one per row on phones.
  */
-export function MenuItemGrid({ items }: { items: CompItemSnapshot[] }) {
+export function MenuItemGrid({
+  items,
+  hidePrice = false,
+}: {
+  items: CompItemSnapshot[];
+  /** For guests, who don't see comp prices. */
+  hidePrice?: boolean;
+}) {
   return (
     <View style={styles.grid}>
       {items.map((item, i) => (
-        <MenuItemCard key={i} item={item} />
+        <MenuItemCard key={i} item={item} hidePrice={hidePrice} />
       ))}
     </View>
   );
 }
 
 /** One item. Allergy info always shows; tap to see a long description in full. */
-export function MenuItemCard({ item }: { item: CompItemSnapshot }) {
+export function MenuItemCard({
+  item,
+  hidePrice = false,
+}: {
+  item: CompItemSnapshot;
+  hidePrice?: boolean;
+}) {
   const theme = useTheme();
   const [expanded, setExpanded] = useState(false);
   const allergens = item.allergens ?? [];
@@ -55,7 +68,9 @@ export function MenuItemCard({ item }: { item: CompItemSnapshot }) {
             {item.ingredients}
           </ThemedText>
         ) : null}
-        <ThemedText style={styles.price}>{formatMoney(item.retail_value_cents)}</ThemedText>
+        {!hidePrice && typeof item.retail_value_cents === 'number' ? (
+          <ThemedText style={styles.price}>{formatMoney(item.retail_value_cents)}</ThemedText>
+        ) : null}
         {allergens.length ? (
           <ThemedText type="small" style={[styles.allergy, { color: theme.danger }]}>
             ⚠ Contains {allergens.join(', ')}
