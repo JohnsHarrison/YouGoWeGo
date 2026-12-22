@@ -32,9 +32,19 @@ if (Platform.OS !== 'web' && isSupabaseConfigured) {
   });
 }
 
+/** A database function's error: its message is written for users; hint is extra data. */
+export class RpcError extends Error {
+  constructor(
+    message: string,
+    readonly hint: string | null,
+  ) {
+    super(message);
+  }
+}
+
 /** Calls a database function and throws its error message (written for users) on failure. */
 export async function rpc(name: string, args: Record<string, unknown> = {}) {
   const { data, error } = await supabase.rpc(name, args);
-  if (error) throw new Error(error.message);
+  if (error) throw new RpcError(error.message, error.hint || null);
   return data;
 }

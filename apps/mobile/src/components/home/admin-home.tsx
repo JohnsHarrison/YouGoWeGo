@@ -13,7 +13,7 @@ import { ThemedText } from '@/components/themed-text';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
 import { formatDate, isEnded } from '@/lib/collab-status';
 import { loadAdminNames, loadCollabs, loadNames } from '@/lib/queries';
-import { rpc, supabase } from '@/lib/supabase';
+import { rpc, RpcError, supabase } from '@/lib/supabase';
 import type { Profile } from '@/lib/types';
 import { useAuth } from '@/providers/auth-provider';
 
@@ -175,6 +175,8 @@ function PairForm({
   const [restaurant, setRestaurant] = useState<string | null>(null);
   const [creator, setCreator] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // Set when pairing was refused because one side said no after this collab.
+  const [blockingCollab, setBlockingCollab] = useState<string | null>(null);
 
   const label = (a: AccountRow) => `${a.display_name ?? 'Unnamed'} · ${a.id.slice(0, 4)}`;
   const byLabel = (list: AccountRow[], text: string) => list.find((a) => label(a) === text)?.id;
@@ -186,6 +188,7 @@ function PairForm({
 
   async function pair() {
     setMessage(null);
+    setBlockingCollab(null);
     try {
       await rpc('admin_create_pair', { restaurant, creator });
       setMessage('Paired. Both sides were notified.');
@@ -194,6 +197,8 @@ function PairForm({
       onPaired();
     } catch (error) {
       setMessage(errorMessage(error));
+      // The database names the collab where one of them said no (migration 0020).
+      if (error instanceof RpcError && error.hint) setBlockingCollab(error.hint);
     }
   }
 
@@ -226,6 +231,13 @@ function PairForm({
         </Card>
       )}
       {message ? <Message>{message}</Message> : null}
+      {blockingCollab ? (
+        <Button
+          label="View the collab where this was said"
+          variant="secondary"
+          onPress={() => router.push(`/collab/${blockingCollab}`)}
+        />
+      ) : null}
     </Section>
   );
 }

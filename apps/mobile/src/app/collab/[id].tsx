@@ -15,18 +15,27 @@ import { ThemedText } from '@/components/themed-text';
 import { DatePicker } from '@/components/date-range-picker';
 import { MenuItemGrid } from '@/components/menu-item-details';
 import { CollabRating } from '@/components/ratings';
+import { RichText } from '@/components/rich-text';
+import { ShowcasePrompt } from '@/components/showcase-prompt';
 import { VideoPreview } from '@/components/video-preview';
 import { VideoUpload } from '@/components/video-upload';
+import { WorkAgain } from '@/components/work-again';
 import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
+import {
+  describeAvailability,
+  isOpenOn,
+  type WeeklyAvailability,
+} from '@/lib/availability';
 import { type AvatarInfo, loadAvatars } from '@/lib/avatar';
+import { collabSummary } from '@/lib/collab-summary';
 import {
   addDays,
+  displayPhone,
   formatDate,
   formatMoney,
   DATE_PLACEHOLDER,
   parseDate,
-  nextStepText,
   STATUS_LABELS,
   todayIso,
 } from '@/lib/collab-status';
@@ -47,6 +56,8 @@ type CollabData = {
   contact: { email: string | null; phone: string | null } | null;
   /** Both sides' profile pictures, for the progress bar. */
   avatars: Record<string, AvatarInfo>;
+  /** The restaurant's hours: closed days can't be picked for the visit. */
+  restaurantHours: WeeklyAvailability;
 };
 
 /** One collab, start to finish (PRD 5.5): details, status, and the next action. */
@@ -60,13 +71,18 @@ export default function CollabScreen() {
       await supabase.from('collabs').select('*').eq('id', id).single(),
     ) as Collab;
     const otherId = role === 'creator' ? collab.restaurant_id : collab.creator_id;
-    const [terms, acceptances, videos, names, contact, avatars] = await Promise.all([
+    const [terms, acceptances, videos, names, contact, avatars, hours] = await Promise.all([
       supabase.from('content_terms').select('*').eq('version', collab.terms_version).single(),
       supabase.from('collab_terms_acceptances').select('user_id, accepted_at').eq('collab_id', id),
       supabase.from('videos').select('*').eq('collab_id', id).order('version'),
       loadNames([collab.restaurant_id, collab.creator_id]),
       supabase.from('contact_details').select('email, phone').eq('user_id', otherId).maybeSingle(),
       loadAvatars([collab.restaurant_id, collab.creator_id]),
+      supabase
+        .from('restaurant_profiles')
+        .select('hours')
+        .eq('user_id', collab.restaurant_id)
+        .maybeSingle(),
     ]);
     return {
       collab,
@@ -76,6 +92,7 @@ export default function CollabScreen() {
       names,
       contact: role === 'admin' ? null : unwrap(contact),
       avatars,
+      restaurantHours: (unwrap(hours) as { hours: WeeklyAvailability } | null)?.hours ?? {},
     };
   }, [id]);
 
@@ -112,7 +129,9 @@ function CollabDetails({
           Tier {collab.tier} · {STATUS_LABELS[collab.status]}
         </ThemedText>
         <CollabProgress collab={collab} avatars={data.avatars} names={names} />
-        <ThemedText type="smallBold">{nextStepText(collab, role)}</ThemedText>
+        <Card>
+          <ThemedText type="small">{collabSummary(collab, role, names)}</ThemedText>
+        </Card>
         {role !== 'admin' ? (
           <Button
             label="View their profile"
@@ -122,13 +141,32 @@ function CollabDetails({
         ) : null}
       </View>
 
-      <Actions collab={collab} terms={terms} role={role} reload={reload} />
+      <Actions
+        collab={collab}
+        terms={terms}
+        role={role}
+        reload={reload}
+        restaurantHours={data.restaurantHours}
+      />
 
       <CollabRating
         collab={collab}
         role={role}
         myId={role === 'creator' ? collab.creator_id : collab.restaurant_id}
         otherName={names[otherId]}
+      />
+
+      <WorkAgain
+        collab={collab}
+        role={role}
+        myId={role === 'creator' ? collab.creator_id : collab.restaurant_id}
+        names={names}
+      />
+
+      <ShowcasePrompt
+        collab={collab}
+        role={role}
+        hasVideo={videos.some((v) => v.deleted_at === null)}
       />
 
       {collab.revision_note ? (
@@ -191,7 +229,18 @@ function CollabDetails({
         <Section title="Contact">
           <Card>
             <ThemedText type="small">{contact.email ?? '—'}</ThemedText>
-            {contact.phone ? <ThemedText type="small">{contact.phone}</ThemedText> : null}
+            {contact.phone ? <ThemedText type="small">{displayPhone(contact.phone)}</ThemedText> : null}
+          </Card>
+        </Section>
+      ) : null}
+
+      {collab.collab_terms ? (
+        <Section title="Collab terms">
+          <ThemedText type="small" themeColor="textSecondary">
+            The restaurant&apos;s requirements for this collab.
+          </ThemedText>
+          <Card>
+            <RichText text={collab.collab_terms} />
           </Card>
         </Section>
       ) : null}
@@ -258,8 +307,12 @@ function VideoRow({ video, role }: { video: Video; role: UserRole }) {
       ) : (
         <>
           <ThemedText type="small" themeColor="textSecondary">
-            Available until {formatDate(video.expires_at)}
-            {role === 'restaurant' ? '. Download a copy before then to keep it.' : ''}
+            {video.expires_at === 'infinity'
+              ? // Showcased videos never expire (migration 0025).
+                'Kept while it’s in the restaurant’s Showcase'
+              : `Available until ${formatDate(video.expires_at)}${
+                  role === 'restaurant' ? '. Download a copy before then to keep it.' : ''
+                }`}
           </ThemedText>
           <VideoPreview key={video.storage_path} storagePath={video.storage_path} />
           {canDownload ? (
@@ -278,13 +331,21 @@ function Actions({
   terms,
   role,
   reload,
+  restaurantHours,
 }: {
   collab: Collab;
   terms: ContentTerms;
   role: UserRole;
   reload: () => void;
+  restaurantHours: WeeklyAvailability;
 }) {
   const today = todayIso();
+  const closed = (day: string) => !isOpenOn(restaurantHours, day);
+  const closedNote = describeAvailability(restaurantHours).length ? (
+    <ThemedText type="small" themeColor="textSecondary">
+      Greyed-out days are when the restaurant is closed. Open: {describeAvailability(restaurantHours).join(' · ')}
+    </ThemedText>
+  ) : null;
   // The creator taps their visit day on a calendar (YYYY-MM-DD). Only days inside the
   // visit window, from today on, can be picked. The new deadline is typed as MM/DD/YYYY.
   const firstVisitDay =
@@ -328,7 +389,8 @@ function Actions({
       <Card key="accept">
         <ThemedText type="smallBold">Accept this offer</ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
-          Read the menu and content terms below. If you accept, pick when you&apos;ll visit.
+          Read the menu{collab.collab_terms ? ', the collab terms' : ''} and the content terms
+          below. If you accept, pick when you&apos;ll visit.
         </ThemedText>
         <ThemedText type="smallBold">When will you visit?</ThemedText>
         {windowPassed ? (
@@ -351,11 +413,21 @@ function Actions({
               maxDate={collab.visit_window_end}
               markers={[{ day: collab.delivery_deadline, label: 'Video due' }]}
               describe={(day) => `Visit on ${formatDate(day)}`}
+              isClosed={closed}
             />
+            {closedNote}
           </>
         )}
         <Button
-          label={agreed ? `✓ You accept the content terms (v${terms.version})` : 'I accept the content terms below'}
+          label={
+            collab.collab_terms
+              ? agreed
+                ? `✓ You accept the collab terms and content terms (v${terms.version})`
+                : 'I accept the collab terms and content terms below'
+              : agreed
+                ? `✓ You accept the content terms (v${terms.version})`
+                : 'I accept the content terms below'
+          }
           variant={agreed ? 'primary' : 'secondary'}
           onPress={() => setAgreed((a) => !a)}
         />
@@ -432,7 +504,9 @@ function Actions({
               maxDate={collab.visit_window_end}
               markers={[{ day: collab.delivery_deadline, label: 'Video due' }]}
               describe={(day) => `Visit on ${formatDate(day)}`}
+              isClosed={closed}
             />
+            {closedNote}
             <Button
               label="Save new date"
               disabled={busy || !newVisitDate || newVisitDate === collab.visit_date}

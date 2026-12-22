@@ -103,6 +103,8 @@ type SingleProps = {
   describe?: (value: string) => string;
   /** Days flagged for reference, e.g. the video due date: a red circle with a label. */
   markers?: Marker[];
+  /** Days that are greyed out and can't be picked, e.g. when the restaurant is closed. */
+  isClosed?: (day: string) => boolean;
 };
 
 /** A day flagged on the calendar (not pickable unless it's also in range). */
@@ -117,6 +119,7 @@ export function DatePicker({
   blocked,
   describe,
   markers = [],
+  isClosed,
 }: SingleProps) {
   const min = minDate ?? todayIso();
   const blockedStart = blocked?.start ?? null;
@@ -145,7 +148,8 @@ export function DatePicker({
           blockedLeft: band.left,
           blockedRight: band.right,
           blockedEdge: day === blockedStart || day === blockedEnd,
-          disabled: day < min || (!!maxDate && day > maxDate) || inBlocked,
+          disabled:
+            day < min || (!!maxDate && day > maxDate) || inBlocked || !!isClosed?.(day),
         };
       }}
       summary={value ? (describe ? describe(value) : formatDate(value)) : 'Tap a day'}

@@ -10,6 +10,7 @@ import { Message } from '@/components/message';
 import { Screen } from '@/components/screen';
 import { Section } from '@/components/section';
 import { TermsCard } from '@/components/terms-card';
+import { RichTextEditor } from '@/components/rich-text-editor';
 import { ThemedText } from '@/components/themed-text';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
 import { addDays, formatDate, formatMoney, todayIso } from '@/lib/collab-status';
@@ -17,12 +18,15 @@ import { loadNames } from '@/lib/queries';
 import { rpc, supabase } from '@/lib/supabase';
 import type { CompMenu, ContentTerms, Pair } from '@/lib/types';
 
+/** Same limit as the database (migration 0019). */
+const COLLAB_TERMS_MAX = 2000;
+
 /** Restaurant sends a Tier 1 offer (PRD 5.5): comp menu, visit window, deadline, terms. */
 export default function NewOfferScreen() {
   const { creator: creatorId } = useLocalSearchParams<{ creator: string }>();
 
   const { state } = useLoad(async () => {
-    const [pair, menus, terms] = await Promise.all([
+    const [pair, menus, terms, lastTerms] = await Promise.all([
       // Set if an admin paired them or they've worked together; otherwise none yet.
       supabase.from('pairs').select('*').eq('creator_id', creatorId).maybeSingle(),
       supabase
@@ -36,6 +40,14 @@ export default function NewOfferScreen() {
         .order('version', { ascending: false })
         .limit(1)
         .single(),
+      // Start from the collab terms on this restaurant's latest offer, to save retyping.
+      supabase
+        .from('collabs')
+        .select('collab_terms')
+        .not('collab_terms', 'is', null)
+        .order('offered_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
     ]);
     const names = await loadNames([creatorId]);
     return {
@@ -44,6 +56,7 @@ export default function NewOfferScreen() {
       creatorName: names[creatorId],
       menus: unwrap(menus) as CompMenu[],
       terms: unwrap(terms) as ContentTerms,
+      lastCollabTerms: (unwrap(lastTerms) as { collab_terms: string } | null)?.collab_terms ?? '',
     };
   }, [creatorId]);
 
@@ -60,13 +73,16 @@ function OfferForm({
   creatorName,
   menus,
   terms,
+  lastCollabTerms,
 }: {
   creatorId: string;
   pair: Pair | null;
   creatorName: string;
   menus: CompMenu[];
   terms: ContentTerms;
+  lastCollabTerms: string;
 }) {
+  const [collabTerms, setCollabTerms] = useState(lastCollabTerms);
   const today = todayIso();
   const [menuId, setMenuId] = useState<string | null>(menus.length === 1 ? menus[0].id : null);
   // All three dates come from calendars, as YYYY-MM-DD.
@@ -115,6 +131,7 @@ function OfferForm({
         window_end: end,
         deadline: due,
         accepted_terms_version: terms.version,
+        collab_terms: collabTerms.trim() || null,
       });
       router.replace(`/collab/${collabId}`);
     } catch (error) {
@@ -172,6 +189,21 @@ function OfferForm({
         />
       </Section>
 
+      <Section title="Collab terms (optional)">
+        <ThemedText type="small" themeColor="textSecondary">
+          Your own requirements for this collab, if any: video length, review style, what to
+          show or mention, and anything to avoid. The creator reads these before accepting.
+        </ThemedText>
+        <RichTextEditor
+          value={collabTerms}
+          onChange={setCollabTerms}
+          maxLength={COLLAB_TERMS_MAX}
+          placeholder={
+            'e.g. 30–60 second video. Show the burger being cut in half. Mention our happy hour. No profanity.'
+          }
+        />
+      </Section>
+
       <Section title="Content terms">
         <TermsCard terms={terms} />
         <Button
@@ -182,7 +214,8 @@ function OfferForm({
       </Section>
 
       <ThemedText type="small" themeColor="textSecondary">
-        Tier {pair?.tier ?? 1} · The creator sees the menu and terms before accepting.
+        Tier {pair?.tier ?? 1} · The creator sees the menu, your collab terms and the content
+        terms before accepting.
         {pair ? '' : ' If they accept, you’re paired with them.'}
       </ThemedText>
       {message ? <Message>{message}</Message> : null}

@@ -131,21 +131,25 @@ export function CollabRating({
   otherName: string;
 }) {
   const { state, reload } = useLoad(async () => {
-    const [ratings, missed] = await Promise.all([
+    const [ratings, missed, skips] = await Promise.all([
       supabase.from('collab_ratings').select('rater_id, stars, comment').eq('collab_id', collab.id),
       supabase.from('missed_deadlines').select('kind').eq('collab_id', collab.id).order('created_at'),
+      // Only your own skip is readable (migration 0030).
+      supabase.from('rating_skips').select('user_id').eq('collab_id', collab.id),
     ]);
     return {
       ratings: unwrap(ratings) as Rating[],
       missed: (unwrap(missed) as { kind: string }[]).map((m) => m.kind),
+      skipped: (unwrap(skips) as { user_id: string }[]).some((x) => x.user_id === myId),
     };
-  }, [collab.id]);
+  }, [collab.id, myId]);
+  const [rateAnyway, setRateAnyway] = useState(false);
 
   const ratable = RATABLE.includes(collab.status) && collab.ended_at !== null;
 
   return (
     <LoadView state={state}>
-      {({ ratings, missed }) => {
+      {({ ratings, missed, skipped }) => {
         if (!ratable && missed.length === 0) return null;
         const mine = ratings.find((r) => r.rater_id === myId);
         const theirs = ratings.find((r) => r.rater_id !== myId);
@@ -173,8 +177,29 @@ export function CollabRating({
                     <ThemedText type="small">{stars(mine.stars)}</ThemedText>
                     {mine.comment ? <ThemedText type="small">{mine.comment}</ThemedText> : null}
                   </Card>
+                ) : open && skipped && !rateAnyway ? (
+                  <Card>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      You skipped rating {otherName}. You can still rate them until{' '}
+                      {formatDate(closesOn)}.
+                    </ThemedText>
+                    <Button
+                      label="Rate anyway"
+                      variant="secondary"
+                      onPress={() => setRateAnyway(true)}
+                    />
+                  </Card>
                 ) : open ? (
-                  <RateForm collabId={collab.id} otherName={otherName} onDone={reload} />
+                  <RateForm
+                    collabId={collab.id}
+                    otherName={otherName}
+                    closesOn={closesOn}
+                    canSkip={!skipped}
+                    onDone={() => {
+                      setRateAnyway(false);
+                      reload();
+                    }}
+                  />
                 ) : (
                   <ThemedText type="small" themeColor="textSecondary">
                     Rating closed on {formatDate(closesOn)}.
@@ -219,10 +244,15 @@ export function CollabRating({
 function RateForm({
   collabId,
   otherName,
+  closesOn,
+  canSkip,
   onDone,
 }: {
   collabId: string;
   otherName: string;
+  closesOn: string | null;
+  /** False when they've already skipped and chose to rate anyway. */
+  canSkip: boolean;
   onDone: () => void;
 }) {
   const theme = useTheme();
@@ -243,11 +273,24 @@ function RateForm({
     }
   }
 
+  async function skip() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await rpc('skip_rating', { collab: collabId });
+      onDone();
+    } catch (error) {
+      setMessage(errorMessage(error));
+      setBusy(false);
+    }
+  }
+
   return (
     <Card>
       <ThemedText type="smallBold">Rate {otherName}</ThemedText>
       <ThemedText type="small" themeColor="textSecondary">
-        How did this collab go? They won&apos;t see your rating until they&apos;ve rated you too.
+        How did this collab go? Neither of you sees the other&apos;s rating until you&apos;ve both
+        rated. If either of you skips, ratings are shown on {formatDate(closesOn)}.
       </ThemedText>
       <View style={styles.stars} accessibilityRole="radiogroup">
         {[1, 2, 3, 4, 5].map((n) => (
@@ -272,6 +315,9 @@ function RateForm({
       />
       {message ? <Message>{message}</Message> : null}
       <Button label={busy ? 'Saving…' : 'Submit rating'} disabled={busy || rating === 0} onPress={submit} />
+      {canSkip ? (
+        <Button label="Skip rating" variant="secondary" disabled={busy} onPress={skip} />
+      ) : null}
     </Card>
   );
 }
