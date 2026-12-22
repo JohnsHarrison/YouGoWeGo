@@ -4,7 +4,14 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Card } from '@/components/card';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
-import { formatMoney, nextStepText, STATUS_LABELS } from '@/lib/collab-status';
+import {
+  closedAt,
+  formatDate,
+  formatMoney,
+  isEnded,
+  nextStepText,
+  STATUS_LABELS,
+} from '@/lib/collab-status';
 import type { Collab, UserRole } from '@/lib/types';
 
 type CollabCardProps = {
@@ -12,9 +19,11 @@ type CollabCardProps = {
   role: UserRole;
   /** The other side's name. */
   otherName: string;
+  /** Show when the collab was initiated (offer sent) and closed. */
+  showDates?: boolean;
 };
 
-export function CollabCard({ collab, role, otherName }: CollabCardProps) {
+export function CollabCard({ collab, role, otherName, showDates }: CollabCardProps) {
   return (
     <Link href={`/collab/${collab.id}`} asChild>
       <Pressable style={({ pressed }) => pressed && styles.pressed}>
@@ -31,6 +40,12 @@ export function CollabCard({ collab, role, otherName }: CollabCardProps) {
             Tier {collab.tier} · {collab.comp_menu_name} · {formatMoney(collab.comp_total_cents)}
           </ThemedText>
           <ThemedText type="small">{nextStepText(collab, role)}</ThemedText>
+          {showDates ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              Initiated {formatDate(collab.offered_at)}
+              {isEnded(collab.status) ? ` · Closed ${formatDate(closedAt(collab))}` : ''}
+            </ThemedText>
+          ) : null}
         </Card>
       </Pressable>
     </Link>
