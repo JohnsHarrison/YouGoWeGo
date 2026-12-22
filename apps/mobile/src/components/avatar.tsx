@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import Svg, { Circle, ClipPath, Defs, Ellipse, G, Line, Path, Rect } from 'react-native-svg';
 
+import { AvatarCropper } from '@/components/avatar-cropper';
 import { Button } from '@/components/button';
 import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
@@ -12,8 +13,11 @@ import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
 import {
   AVATAR_BACKGROUNDS,
   AVATAR_FOREGROUNDS,
+  AVATAR_PIXELS,
   type AvatarInfo,
   avatarUrl,
+  cropAvatar,
+  type PickedPhoto,
   pickAvatar,
   setAvatar,
 } from '@/lib/avatar';
@@ -138,14 +142,40 @@ function PickerBody({
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // A photo picked and waiting in the cropper.
+  const [cropping, setCropping] = useState<PickedPhoto | null>(null);
 
-  async function change(remove: boolean) {
+  async function choose() {
     setMessage(null);
     try {
-      const photo = remove ? null : await pickAvatar();
-      if (!remove && !photo) return;
+      const photo = await pickAvatar();
+      if (photo) setCropping(photo);
+    } catch (error) {
+      setMessage(errorMessage(error));
+    }
+  }
+
+  async function upload(rect: Parameters<typeof cropAvatar>[1]) {
+    if (!cropping) return;
+    try {
+      const photo = await cropAvatar(cropping, rect);
+      setCropping(null);
       setBusy(true);
       await setAvatar(userId, info.avatar_path, photo);
+      onChanged();
+    } catch (error) {
+      setCropping(null);
+      setMessage(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setMessage(null);
+    setBusy(true);
+    try {
+      await setAvatar(userId, info.avatar_path, null);
       onChanged();
     } catch (error) {
       setMessage(errorMessage(error));
@@ -170,22 +200,29 @@ function PickerBody({
             label={info.avatar_path ? 'Change photo' : 'Upload a photo'}
             variant="secondary"
             disabled={busy}
-            onPress={() => change(false)}
+            onPress={choose}
           />
           {info.avatar_path ? (
-            <Button
-              label="Remove photo"
-              variant="secondary"
-              disabled={busy}
-              onPress={() => change(true)}
-            />
+            <Button label="Remove photo" variant="secondary" disabled={busy} onPress={remove} />
           ) : null}
         </View>
       </View>
       <ThemedText type="small" themeColor="textSecondary">
-        Optional. Without one, you get the picture shown here.
+        Optional. Make yourself stand out! Without one, you get a generic profile picture.
+      </ThemedText>
+      <ThemedText type="small" themeColor="textSecondary">
+        Square photos work best, at least {AVATAR_PIXELS} × {AVATAR_PIXELS} pixels (JPG or PNG,
+        under 5 MB). You can move and zoom it to fit the circle after picking it.
       </ThemedText>
       {message ? <Message>{message}</Message> : null}
+      {cropping ? (
+        <AvatarCropper
+          key={cropping.uri}
+          photo={cropping}
+          onCancel={() => setCropping(null)}
+          onDone={upload}
+        />
+      ) : null}
     </View>
   );
 }

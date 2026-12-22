@@ -61,3 +61,38 @@ export function describeAvailability(value: WeeklyAvailability | null | undefine
     ];
   });
 }
+
+// Restaurants' hours of operation use the same shape (restaurant_profiles.hours, migration
+// 0022): the days listed are the days it's open.
+
+function range(day: DayAvailability) {
+  return isAllDay(day) ? { start: '00:00', end: '24:00' } : day;
+}
+
+/** Is the restaurant open on this YYYY-MM-DD date? Restaurants with no hours set: yes. */
+export function isOpenOn(hours: WeeklyAvailability | null | undefined, isoDate: string) {
+  if (!hours || Object.keys(hours).length === 0) return true;
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay() as DayIndex;
+  return !!hours[`${weekday}`];
+}
+
+/**
+ * When a creator's free time overlaps a restaurant's open hours. null when either side
+ * hasn't set theirs, so there's nothing to compare. An empty list means no overlap.
+ */
+export function hoursOverlap(
+  hours: WeeklyAvailability | null | undefined,
+  availability: WeeklyAvailability | null | undefined,
+) {
+  if (!hours || !availability) return null;
+  if (Object.keys(hours).length === 0 || Object.keys(availability).length === 0) return null;
+  return DAYS.filter((day) => {
+    const open = hours[`${day.index}`];
+    const free = availability[`${day.index}`];
+    if (!open || !free) return false;
+    const a = range(open);
+    const b = range(free);
+    return (a.start > b.start ? a.start : b.start) < (a.end < b.end ? a.end : b.end);
+  });
+}

@@ -37,7 +37,7 @@ export function AddressField({
   label?: string;
   value: string;
   onChangeText: (text: string) => void;
-  /** Called when a suggestion is tapped, after the field is filled in with it. */
+  /** Called when a suggestion is tapped, after the field is filled in with its street. */
   onPick?: (suggestion: AddressSuggestion) => void;
   placeholder?: string;
 }) {
@@ -85,7 +85,9 @@ export function AddressField({
     latest.current++;
     setSuggestions([]);
     setLoading(false);
-    onChangeText(s.address);
+    // Just the street ("1111 Vine Street"). The city and state go in their own fields
+    // through onPick, and the zip code isn't kept.
+    onChangeText(s.line1 || s.address);
     onPick?.(s);
   }
 

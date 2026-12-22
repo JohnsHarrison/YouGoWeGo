@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AddressField } from '@/components/address-field';
+import { CityStateField } from '@/components/city-state-field';
 import { AvatarPicker } from '@/components/avatar';
 import { Button } from '@/components/button';
 import { ChipSelect } from '@/components/chip-select';
@@ -9,11 +10,15 @@ import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
 import { Section } from '@/components/section';
 import { TextField } from '@/components/text-field';
+import { ThemedText } from '@/components/themed-text';
+import { WeeklyAvailabilityPicker } from '@/components/weekly-availability-picker';
 import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
-import { parseCount } from '@/lib/collab-status';
+import { availabilityError, type WeeklyAvailability } from '@/lib/availability';
+import { formatCountInput, parseCount } from '@/lib/collab-status';
 import { CUISINES, PLATFORMS, VIBE_TAGS } from '@/lib/options';
 import { supabase } from '@/lib/supabase';
+import { joinCityState, splitCityState, stateCode } from '@/lib/us-states';
 import type { RestaurantProfile } from '@/lib/types';
 import { useAuth } from '@/providers/auth-provider';
 
@@ -52,14 +57,18 @@ function Form({
   const [specialties, setSpecialties] = useState(initial?.specialties ?? '');
   const [address, setAddress] = useState(initial?.address ?? '');
   const [city, setCity] = useState(initial?.city ?? '');
+  const [cityKey, setCityKey] = useState(0);
   const [vibeTags, setVibeTags] = useState<string[]>(initial?.vibe_tags ?? []);
   const [vibeNotes, setVibeNotes] = useState(initial?.vibe_notes ?? '');
   const [seekingPlatforms, setSeekingPlatforms] = useState<string[]>(
     initial?.seeking_platforms ?? [],
   );
   const [seekingStyle, setSeekingStyle] = useState(initial?.seeking_style ?? '');
-  const [minAudience, setMinAudience] = useState(initial?.min_audience?.toString() ?? '');
+  const [minAudience, setMinAudience] = useState(
+    formatCountInput(initial?.min_audience?.toString() ?? ''),
+  );
   const [budget, setBudget] = useState(initial?.monthly_collab_budget?.toString() ?? '4');
+  const [hours, setHours] = useState<WeeklyAvailability>(initial?.hours ?? {});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -68,6 +77,14 @@ function Form({
     setMessage(null);
     try {
       if (!name.trim()) throw new Error('Add your restaurant name.');
+      if (Object.keys(hours).length === 0) {
+        throw new Error('Add your hours of operation: tap the days you’re open.');
+      }
+      const hoursProblem = availabilityError(hours);
+      if (hoursProblem) throw new Error(`Hours of operation: ${hoursProblem}`);
+      if (city.trim() && !splitCityState(city).state) {
+        throw new Error('Pick the state for your city.');
+      }
       const budgetNumber = Number(budget);
       if (!Number.isInteger(budgetNumber) || budgetNumber < 1) {
         throw new Error('Monthly collabs must be a whole number, 1 or more.');
@@ -86,6 +103,7 @@ function Form({
           seeking_style: seekingStyle.trim() || null,
           min_audience: parseCount(minAudience),
           monthly_collab_budget: budgetNumber,
+          hours,
           updated_at: new Date().toISOString(),
         }),
       );
@@ -107,15 +125,26 @@ function Form({
         <AvatarPicker userId={userId} kind="restaurant" />
         <TextField label="Name" value={name} onChangeText={setName} />
         <AddressField
-          label="Address"
+          label="Street address"
           value={address}
           onChangeText={setAddress}
-          // Fill in the city too, as "Austin, TX".
+          // Fill in the city and state too, as "Austin, TX".
           onPick={(s) => {
-            if (s.city) setCity(s.state ? `${s.city}, ${s.state}` : s.city);
+            if (!s.city) return;
+            setCity(joinCityState(s.city, stateCode(s.state)));
+            setCityKey((k) => k + 1);
           }}
         />
-        <TextField label="City" placeholder="Austin, TX" value={city} onChangeText={setCity} />
+        {/* Re-created when an address pick fills it, since it reads its value once. */}
+        <CityStateField key={cityKey} value={city} onChange={setCity} />
+      </Section>
+
+      <Section title="Hours of operation (required)">
+        <ThemedText type="small" themeColor="textSecondary">
+          Tap the days you&apos;re open, then set the hours for each. Creators can only book
+          visits on days you&apos;re open.
+        </ThemedText>
+        <WeeklyAvailabilityPicker value={hours} onChange={setHours} />
       </Section>
 
       <Section title="Food">
@@ -154,7 +183,8 @@ function Form({
           label="Minimum audience (optional)"
           keyboardType="number-pad"
           value={minAudience}
-          onChangeText={setMinAudience}
+          inputMode="numeric"
+          onChangeText={(text) => setMinAudience(formatCountInput(text))}
         />
       </Section>
 

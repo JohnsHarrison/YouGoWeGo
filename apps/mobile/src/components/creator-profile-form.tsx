@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, Switch, View } from 'react-native';
 
 import { AvatarPicker } from '@/components/avatar';
 import { Button } from '@/components/button';
@@ -11,11 +11,12 @@ import { Message } from '@/components/message';
 import { Section } from '@/components/section';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
+import { hasHours, NoHoursWarning } from '@/components/no-hours-warning';
 import { WeeklyAvailabilityPicker } from '@/components/weekly-availability-picker';
 import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
 import { availabilityError, type WeeklyAvailability } from '@/lib/availability';
-import { parseCount } from '@/lib/collab-status';
+import { formatCountInput, formatHandle, parseCount } from '@/lib/collab-status';
 import { isWebUrl } from '@/lib/links';
 import { CUISINES, PLATFORMS } from '@/lib/options';
 import { supabase } from '@/lib/supabase';
@@ -26,6 +27,13 @@ import { useAuth } from '@/providers/auth-provider';
 export const MIN_SAMPLES = 3;
 
 type PlatformDraft = { platform: string; handle: string; followers: string };
+
+/** The platform after the last one picked, stopping at "Other". */
+function nextPlatform(last: string | undefined) {
+  if (!last) return PLATFORMS[0];
+  const i = PLATFORMS.indexOf(last as (typeof PLATFORMS)[number]);
+  return i === -1 ? 'Other' : PLATFORMS[Math.min(i + 1, PLATFORMS.length - 1)];
+}
 type SampleDraft = { url: string; caption: string };
 
 type FormData = {
@@ -78,13 +86,17 @@ function Form({
   const [city, setCity] = useState(p?.city ?? '');
   const [availability, setAvailability] = useState(p?.availability ?? '');
   const [weekly, setWeekly] = useState<WeeklyAvailability>(p?.weekly_availability ?? {});
+  const [warnNoHours, setWarnNoHours] = useState(false);
+  const [accepting, setAccepting] = useState(p?.accepting_offers ?? true);
+  const [showCredit, setShowCredit] = useState(p?.show_credit ?? true);
+  const [acceptingNote, setAcceptingNote] = useState<string | null>(null);
   const [bio, setBio] = useState(p?.bio ?? '');
   const [platforms, setPlatforms] = useState<PlatformDraft[]>(
     initial.platforms.length > 0
       ? initial.platforms.map((x) => ({
           platform: x.platform,
-          handle: x.handle,
-          followers: x.follower_count?.toString() ?? '',
+          handle: formatHandle(x.handle),
+          followers: formatCountInput(x.follower_count?.toString() ?? ''),
         }))
       : [{ platform: 'TikTok', handle: '', followers: '' }],
   );
@@ -95,6 +107,25 @@ function Form({
   });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+
+  /** Saved straight away once the profile exists, so it takes effect without pressing Save. */
+  async function toggleAccepting(on: boolean) {
+    setAccepting(on);
+    setAcceptingNote(null);
+    if (!p) return;
+    const { error } = await supabase
+      .from('creator_profiles')
+      .update({ accepting_offers: on })
+      .eq('user_id', userId);
+    if (error) {
+      setAccepting(!on);
+      setAcceptingNote(error.message);
+    } else {
+      setAcceptingNote(
+        on ? 'You’re accepting offers again.' : 'Offers paused. Your availability is saved.',
+      );
+    }
+  }
 
   function updatePlatform(index: number, change: Partial<PlatformDraft>) {
     setPlatforms((list) => list.map((x, i) => (i === index ? { ...x, ...change } : x)));
@@ -115,7 +146,8 @@ function Form({
       if (new Set(platformNames).size !== platformNames.length) {
         throw new Error('Each platform can only be listed once.');
       }
-      if (city.trim() && !splitCityState(city).state) throw new Error('Pick the state for your city.');
+      if (city.trim() && !splitCityState(city).state)
+        throw new Error('Pick the state for your city.');
       const timeProblem = availabilityError(weekly);
       if (timeProblem) throw new Error(timeProblem);
       const badSample = filledSamples.find((s) => !isWebUrl(s.url));
@@ -137,6 +169,8 @@ function Form({
           city: city.trim() || null,
           availability: availability.trim() || null,
           weekly_availability: weekly,
+          accepting_offers: accepting,
+          show_credit: showCredit,
           bio: bio.trim() || null,
           updated_at: new Date().toISOString(),
         }),
@@ -150,7 +184,7 @@ function Form({
             filledPlatforms.map((x) => ({
               creator_id: userId,
               platform: x.platform,
-              handle: x.handle.trim(),
+              handle: formatHandle(x.handle),
               follower_count: parseCount(x.followers),
             })),
           ),
@@ -173,6 +207,8 @@ function Form({
     } catch (error) {
       setMessage(errorMessage(error));
     } finally {
+      // Saving without hours is allowed, but they won't get offers (migration 0023).
+      setWarnNoHours(!hasHours(weekly));
       setBusy(false);
     }
   }
@@ -212,13 +248,14 @@ function Form({
               placeholder="@handle"
               autoCapitalize="none"
               value={x.handle}
-              onChangeText={(handle) => updatePlatform(i, { handle })}
+              onChangeText={(text) => updatePlatform(i, { handle: formatHandle(text) })}
             />
             <TextField
               placeholder="Followers (optional)"
               keyboardType="number-pad"
               value={x.followers}
-              onChangeText={(followers) => updatePlatform(i, { followers })}
+              inputMode="numeric"
+              onChangeText={(text) => updatePlatform(i, { followers: formatCountInput(text) })}
             />
             {platforms.length > 1 ? (
               <Button
@@ -233,7 +270,10 @@ function Form({
           label="Add a platform"
           variant="secondary"
           onPress={() =>
-            setPlatforms((list) => [...list, { platform: 'Instagram', handle: '', followers: '' }])
+            setPlatforms((list) => [
+              ...list,
+              { platform: nextPlatform(list.at(-1)?.platform), handle: '', followers: '' },
+            ])
           }
         />
       </Section>
@@ -267,8 +307,31 @@ function Form({
 
       <Section title="Where and when">
         <CityStateField value={city} onChange={setCity} />
+        <View style={styles.switchRow}>
+          <View style={styles.switchText}>
+            <ThemedText type="smallBold">Accepting offers</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              {accepting
+                ? 'Restaurants can send you offers.'
+                : 'Paused: restaurants can’t send you offers. Your availability below is kept for when you turn this back on.'}
+            </ThemedText>
+          </View>
+          <Switch
+            value={accepting}
+            onValueChange={toggleAccepting}
+            accessibilityLabel="Accepting offers"
+          />
+        </View>
+        {acceptingNote ? <Message>{acceptingNote}</Message> : null}
         <ThemedText type="smallBold">When are you free?</ThemedText>
-        <WeeklyAvailabilityPicker value={weekly} onChange={setWeekly} />
+        <ThemedText type="small" themeColor="textSecondary">
+          {hasHours(weekly)
+            ? 'The days and times you’re normally free. You can change them any time.'
+            : 'Pick the days and times you’re normally free. You can change them any time. Restaurants can only send you offers once you pick at least one day. If you can’t take offers for a while, turn off Accepting offers instead.'}
+        </ThemedText>
+        <View style={!accepting && styles.paused}>
+          <WeeklyAvailabilityPicker value={weekly} onChange={setWeekly} />
+        </View>
         <TextField
           label="Availability notes (optional)"
           placeholder="e.g. Not free the first week of the month"
@@ -276,15 +339,43 @@ function Form({
           onChangeText={setAvailability}
         />
         <TextField label="About you (optional)" multiline value={bio} onChangeText={setBio} />
+        <View style={styles.switchRow}>
+          <View style={styles.switchText}>
+            <ThemedText type="smallBold">Credit me on Showcase videos</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              When a restaurant features your video, show &quot;Made with&quot; your name, photo and
+              social handles so viewers can follow you. Saved when you press Save.
+            </ThemedText>
+          </View>
+          <Switch
+            value={showCredit}
+            onValueChange={setShowCredit}
+            accessibilityLabel="Credit me on Showcase videos"
+          />
+        </View>
       </Section>
 
       {message ? <Message>{message}</Message> : null}
+      {warnNoHours && !hasHours(weekly) ? <NoHoursWarning /> : null}
       <Button label={busy ? 'Saving…' : 'Save profile'} disabled={busy} onPress={save} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
+  switchText: {
+    flex: 1,
+    gap: Spacing.half,
+  },
+  // Availability is kept but not in effect while offers are paused.
+  paused: {
+    opacity: 0.4,
+  },
   form: {
     gap: Spacing.four,
   },

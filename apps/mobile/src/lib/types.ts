@@ -34,6 +34,10 @@ export type CreatorProfile = {
   availability: string | null;
   weekly_availability: WeeklyAvailability | null;
   bio: string | null;
+  /** Off while the creator can't take offers; their availability is kept (migration 0024). */
+  accepting_offers: boolean;
+  /** Show "Made with <creator>" and their socials on Showcase videos (migration 0030). */
+  show_credit: boolean;
 };
 
 export type CreatorPlatform = {
@@ -64,6 +68,8 @@ export type RestaurantProfile = {
   seeking_style: string | null;
   min_audience: number | null;
   monthly_collab_budget: number;
+  /** Hours of operation: the days listed are the days it's open (migration 0022). */
+  hours: WeeklyAvailability;
 };
 
 export type CompMenu = {
@@ -85,6 +91,8 @@ export type CompMenuItem = {
   allergens: string[];
   allergy_notes: string | null;
   photo_path: string | null;
+  /** Shared by copies of the same item on different menus; editing one updates all (0027). */
+  item_key: string;
 };
 
 export type Pair = {
@@ -121,6 +129,8 @@ export type Collab = {
   delivery_deadline: string;
   deadline_extended: boolean;
   terms_version: number;
+  /** The restaurant's own requirements for this collab (video length, style, dos and don'ts). */
+  collab_terms: string | null;
   revision_count: number;
   revision_note: string | null;
   close_reason: string | null;

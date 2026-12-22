@@ -16,6 +16,14 @@ export const STATUS_LABELS: Record<CollabStatus, string> = {
 
 const ENDED: CollabStatus[] = ['declined', 'cancelled', 'no_show', 'approved', 'closed', 'expired'];
 
+/**
+ * When a finished collab closed: its end time, or its approval for collabs that only
+ * recorded that. Falls back to when the offer was sent.
+ */
+export function closedAt(collab: Collab) {
+  return collab.ended_at ?? collab.approved_at ?? collab.offered_at;
+}
+
 export function isEnded(status: CollabStatus) {
   return ENDED.includes(status);
 }
@@ -104,6 +112,47 @@ export function parseDate(text: string) {
 }
 
 /** Digits from a typed count like "12,500"; null when there are none. */
+/** "john", "@john" or "@@ john" → "@john". Empty stays empty. */
+export function formatHandle(text: string) {
+  const name = text.replace(/\s/g, '').replace(/^@+/, '');
+  return name ? `@${name}` : '';
+}
+
+/**
+ * US phone number as you type: "5" → "(5", "555" → "(555)", "5555" → "(555) 5",
+ * "5555555555" → "(555) 555-5555". A leading country code 1 is dropped.
+ *
+ * Pass the field's previous text as `previous` while typing: then backspacing over the ")"
+ * deletes the digit before it, instead of the ")" coming straight back.
+ */
+export function formatPhone(text: string, previous?: string) {
+  let digits = text.replace(/\D/g, '');
+  if (previous !== undefined && text.length < previous.length) {
+    // Something was deleted but no digit went with it (just the ")"): drop the last digit.
+    if (digits === previous.replace(/\D/g, '')) digits = digits.slice(0, -1);
+  }
+  if (digits.length === 11 && digits.startsWith('1')) digits = digits.slice(1);
+  digits = digits.slice(0, 10);
+  if (!digits) return '';
+  if (digits.length < 3) return `(${digits}`;
+  if (digits.length === 3) return `(${digits})`;
+  if (digits.length <= 6) return `(${digits.slice(0, 3)}) ${digits.slice(3)}`;
+  return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
+}
+
+/** A saved phone number for display: US numbers as (555) 555-5555, anything else as saved. */
+export function displayPhone(phone: string) {
+  const digits = phone.replace(/\D/g, '');
+  const us = digits.length === 10 || (digits.length === 11 && digits.startsWith('1'));
+  return us ? formatPhone(digits) : phone;
+}
+
+/** For count fields as you type: keeps digits only and adds commas, "100000" → "100,000". */
+export function formatCountInput(text: string) {
+  const digits = text.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 10);
+  return digits ? Number(digits).toLocaleString('en-US') : '';
+}
+
 export function parseCount(text: string) {
   const digits = text.replace(/\D/g, '');
   return digits ? Math.min(Number(digits), 2_147_483_647) : null;

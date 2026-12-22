@@ -1,7 +1,9 @@
 // Profile photos (public bucket `avatars`, see migration 0018) and the colors of the
 // generic picture shown when there's no photo.
 
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
+import { Image as RNImage } from 'react-native';
 
 import { unwrap } from '@/hooks/use-load';
 import { readFileBytes } from '@/lib/read-file';
@@ -63,17 +65,43 @@ export async function loadAvatars(ids: string[]) {
   >;
 }
 
-/** Lets the user pick and crop a square photo. Resolves null if they cancel. */
-export async function pickAvatar() {
+/** Width and height of the saved photo, in pixels. Square; shown as a circle. */
+export const AVATAR_PIXELS = 512;
+
+export type PickedPhoto = { uri: string; width: number; height: number };
+
+/**
+ * Lets the user pick a photo. Resolves null if they cancel. Cropping happens next in the
+ * app's own circle cropper (components/avatar-cropper.tsx), the same on phones and web.
+ */
+export async function pickAvatar(): Promise<PickedPhoto | null> {
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
-    allowsEditing: true,
-    aspect: [1, 1],
-    quality: 0.7,
+    quality: 1,
   });
   if (result.canceled) return null;
   const asset = result.assets[0];
-  return { uri: asset.uri, mimeType: asset.mimeType ?? 'image/jpeg' };
+  let { width, height } = asset;
+  if (!width || !height) {
+    ({ width, height } = await new Promise<{ width: number; height: number }>(
+      (resolve, reject) =>
+        RNImage.getSize(asset.uri, (w, h) => resolve({ width: w, height: h }), reject),
+    ));
+  }
+  return { uri: asset.uri, width, height };
+}
+
+/** Cuts the chosen square (in the photo's own pixels) out and shrinks it for upload. */
+export async function cropAvatar(
+  photo: PickedPhoto,
+  rect: { originX: number; originY: number; width: number; height: number },
+) {
+  const image = await ImageManipulator.manipulate(photo.uri)
+    .crop(rect)
+    .resize({ width: AVATAR_PIXELS, height: AVATAR_PIXELS })
+    .renderAsync();
+  const saved = await image.saveAsync({ compress: 0.85, format: SaveFormat.JPEG });
+  return { uri: saved.uri, mimeType: 'image/jpeg' };
 }
 
 /**

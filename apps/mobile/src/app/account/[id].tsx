@@ -1,4 +1,4 @@
-import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -13,12 +13,14 @@ import { Section } from '@/components/section';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
 import { describeAvailability } from '@/lib/availability';
 import type { AvatarInfo } from '@/lib/avatar';
-import { formatDate } from '@/lib/collab-status';
+import { displayPhone, formatDate, formatHandle } from '@/lib/collab-status';
 import { openUserLink } from '@/lib/links';
 import { loadAdminNames } from '@/lib/queries';
+import { goBack } from '@/lib/navigation';
 import { rpc, supabase } from '@/lib/supabase';
 import type {
   ApprovalStatus,
@@ -107,7 +109,7 @@ export default function AccountScreen() {
                 <Card>
                   <ThemedText type="small">{data.contact.email ?? '—'}</ThemedText>
                   {data.contact.phone ? (
-                    <ThemedText type="small">{data.contact.phone}</ThemedText>
+                    <ThemedText type="small">{displayPhone(data.contact.phone)}</ThemedText>
                   ) : null}
                 </Card>
               </Section>
@@ -201,6 +203,7 @@ function CreatorDetails({
   platforms: CreatorPlatform[];
   samples: PortfolioSample[];
 }) {
+  const theme = useTheme();
   return (
     <>
       <Section title="Past work">
@@ -219,7 +222,7 @@ function CreatorDetails({
         {platforms.map((x) => (
           <Card key={x.id}>
             <ThemedText type="small">
-              {x.platform}: {x.handle}
+              {x.platform}: {formatHandle(x.handle)}
               {x.follower_count !== null ? ` · ${x.follower_count.toLocaleString()} followers` : ''}
             </ThemedText>
           </Card>
@@ -231,12 +234,31 @@ function CreatorDetails({
           value={[creator.cuisines.join(', '), creator.cuisine_notes].filter(Boolean).join(' · ')}
         />
         <Field label="City" value={creator.city} />
-        <Field
-          label="Availability"
-          value={[...describeAvailability(creator.weekly_availability), creator.availability]
-            .filter(Boolean)
-            .join('\n')}
-        />
+        {creator.accepting_offers === false ? (
+          // Saved hours stay visible but faded: they aren't in effect while offers are paused.
+          <Card>
+            <ThemedText type="small" themeColor="textSecondary">
+              Availability
+            </ThemedText>
+            <ThemedText type="smallBold" style={{ color: theme.warning }}>
+              ⚠ Not accepting offers right now
+            </ThemedText>
+            <ThemedText type="small" style={styles.paused}>
+              {[...describeAvailability(creator.weekly_availability), creator.availability]
+                .filter(Boolean)
+                .join('\n') || 'No hours set'}
+            </ThemedText>
+          </Card>
+        ) : (
+          <Field
+            label="Availability"
+            value={
+              [...describeAvailability(creator.weekly_availability), creator.availability]
+                .filter(Boolean)
+                .join('\n') || 'Not set yet: can’t get offers until it is'
+            }
+          />
+        )}
         <Field label="Bio" value={creator.bio} />
       </Section>
     </>
@@ -247,6 +269,7 @@ function RestaurantDetails({ restaurant: r }: { restaurant: RestaurantProfile })
   return (
     <Section title="About">
       <Field label="Address" value={[r.address, r.city].filter(Boolean).join(', ')} />
+      <Field label="Hours" value={describeAvailability(r.hours).join('\n') || null} />
       <Field label="Cuisine" value={r.cuisines.join(', ')} />
       <Field label="Specialties" value={r.specialties} />
       <Field label="Vibe" value={[r.vibe_tags.join(', '), r.vibe_notes].filter(Boolean).join(' · ')} />
@@ -273,7 +296,7 @@ function ReviewActions({ userId, onDone }: { userId: string; onDone: () => void 
     try {
       await rpc('admin_review_account', { target: userId, approve, note: note.trim() || null });
       onDone();
-      router.back();
+      goBack();
     } catch (error) {
       setMessage(errorMessage(error));
     }
@@ -300,6 +323,9 @@ function ReviewActions({ userId, onDone }: { userId: string; onDone: () => void 
 }
 
 const styles = StyleSheet.create({
+  paused: {
+    opacity: 0.45,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -12,6 +12,7 @@ import { Section } from '@/components/section';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
+import { formatPhone } from '@/lib/collab-status';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/auth-provider';
 
@@ -61,15 +62,19 @@ function ContactForm() {
 }
 
 function PhoneField({ userId, initial }: { userId: string; initial: string }) {
-  const [phone, setPhone] = useState(initial);
+  const [phone, setPhone] = useState(() => formatPhone(initial));
   const [message, setMessage] = useState<string | null>(null);
 
   async function save() {
     try {
+      const digits = phone.replace(/\D/g, '');
+      if (digits && digits.length !== 10) {
+        throw new Error('Enter the full 10-digit phone number, like (555) 555-5555.');
+      }
       unwrap(
         await supabase
           .from('contact_details')
-          .update({ phone: phone.trim() || null })
+          .update({ phone: digits ? phone : null })
           .eq('user_id', userId),
       );
       setMessage('Saved.');
@@ -80,7 +85,17 @@ function PhoneField({ userId, initial }: { userId: string; initial: string }) {
 
   return (
     <>
-      <TextField placeholder="Phone (optional)" keyboardType="phone-pad" value={phone} onChangeText={setPhone} />
+      <TextField
+        placeholder="Phone (optional)"
+        keyboardType="phone-pad"
+        inputMode="tel"
+        autoComplete="tel"
+        value={phone}
+        onChangeText={(text) => {
+          setMessage(null);
+          setPhone((previous) => formatPhone(text, previous));
+        }}
+      />
       {message ? <Message>{message}</Message> : null}
       <Button label="Save phone" variant="secondary" onPress={save} />
     </>
