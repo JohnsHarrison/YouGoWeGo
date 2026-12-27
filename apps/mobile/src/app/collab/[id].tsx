@@ -5,6 +5,7 @@ import { Linking, Platform, StyleSheet, View } from 'react-native';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { CollabProgress } from '@/components/collab-progress';
+import { CompListView } from '@/components/comp-list-view';
 import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
 import { Screen } from '@/components/screen';
@@ -13,7 +14,6 @@ import { TermsCard } from '@/components/terms-card';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { DatePicker } from '@/components/date-range-picker';
-import { MenuItemGrid } from '@/components/menu-item-details';
 import { CollabRating } from '@/components/ratings';
 import { RichText } from '@/components/rich-text';
 import { ShowcasePrompt } from '@/components/showcase-prompt';
@@ -33,7 +33,6 @@ import {
   addDays,
   displayPhone,
   formatDate,
-  formatMoney,
   DATE_PLACEHOLDER,
   parseDate,
   STATUS_LABELS,
@@ -195,20 +194,12 @@ function CollabDetails({
         </Section>
       ) : null}
 
-      <Section title={`Comp menu: ${collab.comp_menu_name}`}>
-        <MenuItemGrid items={collab.comp_items} />
-        <Card>
-          <View style={styles.itemRow}>
-            <ThemedText type="smallBold">Total retail value</ThemedText>
-            <ThemedText type="smallBold">{formatMoney(collab.comp_total_cents)}</ThemedText>
-          </View>
-          {collab.comp_notes ? (
-            <ThemedText type="small" themeColor="textSecondary">
-              {collab.comp_notes}
-            </ThemedText>
-          ) : null}
-        </Card>
-      </Section>
+      <CompListView
+        name={collab.comp_menu_name}
+        items={collab.comp_items}
+        totalCents={collab.comp_total_cents}
+        notes={collab.comp_notes}
+      />
 
       <Section title="Dates">
         <Card>
@@ -663,10 +654,5 @@ const styles = StyleSheet.create({
   },
   actions: {
     gap: Spacing.three,
-  },
-  itemRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
   },
 });

@@ -82,7 +82,7 @@ function Home({ restaurants }: { restaurants: BrowseRestaurant[] }) {
     set(list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
 
   const searchBar = (
-    <View style={[styles.search, { backgroundColor: theme.background }]}>
+    <View style={[styles.search, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
       <ThemedText style={styles.searchIcon}>🔍</ThemedText>
       <TextInput
         value={search}
@@ -369,7 +369,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
-    borderRadius: Spacing.two,
+    borderRadius: Spacing.three,
+    borderWidth: 2,
     paddingHorizontal: Spacing.three,
     minHeight: 44,
   },

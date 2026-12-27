@@ -1,7 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
+import { BudgetBar } from '@/components/budget-bar';
 import { Button } from '@/components/button';
+import { Card } from '@/components/card';
 import { ChipSelect } from '@/components/chip-select';
 import { DatePicker, DateRangePicker } from '@/components/date-range-picker';
 import { LoadView } from '@/components/load-view';
@@ -12,26 +15,31 @@ import { Section } from '@/components/section';
 import { TermsCard } from '@/components/terms-card';
 import { RichTextEditor } from '@/components/rich-text-editor';
 import { ThemedText } from '@/components/themed-text';
+import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
+import { useTheme } from '@/hooks/use-theme';
+import { type Budget, budgetAfter, loadBudget, OVER_BUDGET_HINT } from '@/lib/budget';
 import { addDays, formatDate, formatMoney, todayIso } from '@/lib/collab-status';
+import { COMP_LIST_SELECT, type CompListWithCosts, compListTotals } from '@/lib/comp-lists';
 import { loadNames } from '@/lib/queries';
-import { rpc, supabase } from '@/lib/supabase';
-import type { CompMenu, ContentTerms, Pair } from '@/lib/types';
+import { rpc, RpcError, supabase } from '@/lib/supabase';
+import type { ContentTerms, Pair } from '@/lib/types';
 
 /** Same limit as the database (migration 0019). */
 const COLLAB_TERMS_MAX = 2000;
 
-/** Restaurant sends a Tier 1 offer (PRD 5.5): comp menu, visit window, deadline, terms. */
+/** Restaurant sends a Tier 1 offer (PRD 5.5): comp list, visit window, deadline, terms. */
 export default function NewOfferScreen() {
   const { creator: creatorId } = useLocalSearchParams<{ creator: string }>();
 
   const { state } = useLoad(async () => {
-    const [pair, menus, terms, lastTerms] = await Promise.all([
+    const [pair, menus, terms, lastTerms, budget] = await Promise.all([
       // Set if an admin paired them or they've worked together; otherwise none yet.
       supabase.from('pairs').select('*').eq('creator_id', creatorId).maybeSingle(),
+      // Comp lists with each dish's cost (only this restaurant can read costs).
       supabase
         .from('comp_menus')
-        .select('*, comp_menu_items(*)')
+        .select(COMP_LIST_SELECT)
         .is('archived_at', null)
         .order('created_at'),
       supabase
@@ -48,13 +56,15 @@ export default function NewOfferScreen() {
         .order('offered_at', { ascending: false })
         .limit(1)
         .maybeSingle(),
+      loadBudget(),
     ]);
     const names = await loadNames([creatorId]);
     return {
       creatorId,
       pair: unwrap(pair) as Pair | null,
       creatorName: names[creatorId],
-      menus: unwrap(menus) as CompMenu[],
+      menus: unwrap(menus) as unknown as CompListWithCosts[],
+      budget,
       terms: unwrap(terms) as ContentTerms,
       lastCollabTerms: (unwrap(lastTerms) as { collab_terms: string } | null)?.collab_terms ?? '',
     };
@@ -72,17 +82,22 @@ function OfferForm({
   pair,
   creatorName,
   menus,
+  budget,
   terms,
   lastCollabTerms,
 }: {
   creatorId: string;
   pair: Pair | null;
   creatorName: string;
-  menus: CompMenu[];
+  menus: CompListWithCosts[];
+  budget: Budget;
   terms: ContentTerms;
   lastCollabTerms: string;
 }) {
+  const theme = useTheme();
   const [collabTerms, setCollabTerms] = useState(lastCollabTerms);
+  /** Set when the offer would go over budget: the warning to confirm before sending. */
+  const [overBudget, setOverBudget] = useState<string | null>(null);
   const today = todayIso();
   const [menuId, setMenuId] = useState<string | null>(menus.length === 1 ? menus[0].id : null);
   // All three dates come from calendars, as YYYY-MM-DD.
@@ -107,16 +122,24 @@ function OfferForm({
   if (menus.length === 0) {
     return (
       <>
-        <Message>Create a comp menu first, so you control exactly what this collab costs.</Message>
-        <Button label="Create a comp menu" onPress={() => router.replace('/menu/new')} />
+        <Message>
+          Build a comp list first, from the dishes on your Menu, so you control exactly what this
+          collab costs.
+        </Message>
+        <Button label="Build a comp list" onPress={() => router.replace('/menu/new')} />
       </>
     );
   }
 
   const menu = menus.find((m) => m.id === menuId);
-  const menuLabel = (m: CompMenu) => m.name;
+  const menuLabel = (m: CompListWithCosts) => m.name;
+  const totals = menu ? compListTotals(menu) : null;
 
-  async function send() {
+  /**
+   * Sends the offer. Over budget, it first asks the restaurant to confirm (overBudgetOk is
+   * then true). The server checks too, in case the budget changed since this screen loaded.
+   */
+  async function send(overBudgetOk = false) {
     setBusy(true);
     setMessage(null);
     try {
@@ -124,6 +147,14 @@ function OfferForm({
       if (!start || !end) throw new Error('Pick the first and last day of the visit window.');
       const due = deadline;
       if (!due || due <= end) throw new Error('Pick a due date after the visit window.');
+      const after = totals ? budgetAfter(budget, totals.cost) : null;
+      if (!overBudgetOk && after?.over) {
+        setOverBudget(
+          `This offer costs ${formatMoney(totals!.cost)} to make, which puts you ${formatMoney(-after.left)} over your monthly budget of ${formatMoney(budget.budget_cents!)}.`,
+        );
+        setBusy(false);
+        return;
+      }
       const collabId = await rpc('send_offer_to_creator', {
         creator: creatorId,
         menu: menuId,
@@ -132,10 +163,15 @@ function OfferForm({
         deadline: due,
         accepted_terms_version: terms.version,
         collab_terms: collabTerms.trim() || null,
+        over_budget_ok: overBudgetOk,
       });
-      router.replace(`/collab/${collabId}`);
+      router.replace({ pathname: '/offer/sent', params: { collab: String(collabId) } });
     } catch (error) {
-      setMessage(errorMessage(error));
+      if (error instanceof RpcError && error.hint === OVER_BUDGET_HINT) {
+        setOverBudget(error.message);
+      } else {
+        setMessage(errorMessage(error));
+      }
       setBusy(false);
     }
   }
@@ -151,19 +187,35 @@ function OfferForm({
           onChange={(next) => {
             const picked = next.find((n) => n !== menu?.name);
             setMenuId(menus.find((m) => m.name === picked)?.id ?? null);
+            setOverBudget(null);
           }}
         />
-        {menu ? (
+        {menu && totals ? (
           <>
             <MenuItemGrid
               items={[...(menu.comp_menu_items ?? [])].sort((a, b) => a.position - b.position)}
             />
-            <ThemedText type="smallBold">
-              Total retail value:{' '}
-              {formatMoney(
-                (menu.comp_menu_items ?? []).reduce((sum, i) => sum + i.retail_value_cents, 0),
-              )}
-            </ThemedText>
+            <ThemedText type="smallBold">Menu value: {formatMoney(totals.retail)}</ThemedText>
+            <Card>
+              <ThemedText type="smallBold">
+                Cost to make: {formatMoney(totals.cost)} (only you see this)
+              </ThemedText>
+              {totals.missing ? (
+                <ThemedText type="small" themeColor="textSecondary">
+                  {totals.missing === 1 ? '1 dish has' : `${totals.missing} dishes have`} no cost
+                  entered, so the real cost may be higher.
+                </ThemedText>
+              ) : null}
+              <View style={styles.budget}>
+                {budget.budget_cents === null ? (
+                  <ThemedText type="small" themeColor="textSecondary">
+                    No monthly budget set. You can set one in your profile.
+                  </ThemedText>
+                ) : (
+                  <BudgetBar budget={budget} adding={totals.cost} />
+                )}
+              </View>
+            </Card>
           </>
         ) : null}
       </Section>
@@ -219,11 +271,54 @@ function OfferForm({
         {pair ? '' : ' If they accept, you’re paired with them.'}
       </ThemedText>
       {message ? <Message>{message}</Message> : null}
-      <Button
-        label={busy ? 'Sending…' : 'Send offer'}
-        disabled={busy || !menuId || !agreed}
-        onPress={send}
-      />
+      {overBudget ? (
+        <Card style={[styles.warning, { borderColor: theme.danger }]}>
+          <ThemedText type="smallBold" style={{ color: theme.danger }}>
+            ⚠ Over your monthly budget
+          </ThemedText>
+          <ThemedText type="small">{overBudget} Do you still want to send this offer?</ThemedText>
+          <View style={styles.row}>
+            <View style={styles.flex}>
+              <Button
+                label={busy ? 'Sending…' : 'Send anyway'}
+                disabled={busy}
+                onPress={() => send(true)}
+              />
+            </View>
+            <View style={styles.flex}>
+              <Button
+                label="Don't send"
+                variant="secondary"
+                disabled={busy}
+                onPress={() => setOverBudget(null)}
+              />
+            </View>
+          </View>
+        </Card>
+      ) : (
+        <Button
+          label={busy ? 'Sending…' : 'Send offer'}
+          disabled={busy || !menuId || !agreed}
+          onPress={() => send()}
+        />
+      )}
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  budget: {
+    marginTop: Spacing.two,
+  },
+  warning: {
+    borderWidth: 2,
+    gap: Spacing.two,
+  },
+  row: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+  },
+  flex: {
+    flex: 1,
+  },
+});

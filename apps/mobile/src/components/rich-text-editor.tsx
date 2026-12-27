@@ -153,7 +153,7 @@ export function RichTextEditor({
       ) : null}
 
       {preview ? (
-        <View style={[styles.box, styles.previewBox, { backgroundColor: theme.backgroundElement }]}>
+        <View style={[styles.box, styles.previewBox, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
           {value.trim() ? (
             <RichText text={value} />
           ) : (
@@ -179,7 +179,7 @@ export function RichTextEditor({
           placeholder={placeholder}
           placeholderTextColor={theme.textSecondary}
           maxLength={maxLength}
-          style={[styles.box, { color: theme.text, backgroundColor: theme.backgroundElement }]}
+          style={[styles.box, { color: theme.text, backgroundColor: theme.backgroundElement, borderColor: theme.border }]}
         />
       )}
 
@@ -253,6 +253,7 @@ const styles = StyleSheet.create({
   },
   box: {
     minHeight: 160,
+    borderWidth: 2,
     paddingVertical: Spacing.two + Spacing.one,
     paddingHorizontal: Spacing.three,
     borderRadius: Spacing.three,

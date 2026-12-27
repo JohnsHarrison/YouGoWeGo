@@ -20,7 +20,7 @@ export function TextField({ label, hint, style, multiline, ...rest }: TextFieldP
         style={[
           styles.input,
           multiline && styles.multiline,
-          { color: theme.text, backgroundColor: theme.backgroundElement },
+          { color: theme.text, backgroundColor: theme.backgroundElement, borderColor: theme.border },
           style,
         ]}
         {...rest}
@@ -39,6 +39,7 @@ const styles = StyleSheet.create({
     gap: Spacing.one,
   },
   input: {
+    borderWidth: 2,
     paddingVertical: Spacing.two + Spacing.one,
     paddingHorizontal: Spacing.three,
     borderRadius: Spacing.three,

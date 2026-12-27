@@ -2,6 +2,7 @@ import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from '
 import { Keyboard, Platform, ScrollView, StyleSheet, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { MemphisConfetti } from '@/components/memphis-confetti';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
@@ -60,6 +61,7 @@ export function Screen({ title, subtitle, variant = 'tab', children }: ScreenPro
       <ThemedView style={styles.content}>
         {title || subtitle ? (
           <ThemedView style={styles.header}>
+            {title ? <MemphisConfetti /> : null}
             {title ? <ThemedText type="subtitle">{title}</ThemedText> : null}
             {subtitle ? <ThemedText themeColor="textSecondary">{subtitle}</ThemedText> : null}
           </ThemedView>

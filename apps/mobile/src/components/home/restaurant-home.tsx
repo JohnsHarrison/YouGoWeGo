@@ -17,25 +17,14 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
 import { type AvatarInfo, loadAvatars } from '@/lib/avatar';
+import { describeBudget, loadBudget } from '@/lib/budget';
 import { isEnded } from '@/lib/collab-status';
 import { hoursOverlap } from '@/lib/availability';
 import { compatibility } from '@/lib/compatibility';
 import { loadCollabs, loadNames } from '@/lib/queries';
 import { rpc, supabase } from '@/lib/supabase';
-import type { Collab, CreatorPlatform, CreatorProfile, Pair, RestaurantProfile } from '@/lib/types';
+import type { CreatorPlatform, CreatorProfile, Pair, RestaurantProfile } from '@/lib/types';
 import { useAuth } from '@/providers/auth-provider';
-
-/** Same rule the server enforces in send_offer: accepted this month plus open offers. */
-function budgetUsed(collabs: Collab[]) {
-  const monthStart = new Date();
-  monthStart.setDate(1);
-  monthStart.setHours(0, 0, 0, 0);
-  return collabs.filter(
-    (c) =>
-      c.status === 'offered' ||
-      (c.accepted_at !== null && new Date(c.accepted_at) >= monthStart && c.status !== 'cancelled'),
-  ).length;
-}
 
 type WorkAgainRow = {
   other_id: string;
@@ -71,7 +60,7 @@ export function RestaurantHome() {
         supabase.from('pairs').select('*').eq('restaurant_id', userId).order('created_at'),
         supabase
           .from('restaurant_profiles')
-          .select('monthly_collab_budget, cuisines, seeking_platforms, min_audience, hours')
+          .select('cuisines, seeking_platforms, min_audience, hours')
           .eq('user_id', userId)
           .single(),
         // Only approved creators are readable, so this is everyone a restaurant could work with.
@@ -102,12 +91,13 @@ export function RestaurantHome() {
     >[];
     const me = unwrap(restaurant) as Pick<
       RestaurantProfile,
-      'monthly_collab_budget' | 'cuisines' | 'seeking_platforms' | 'min_audience' | 'hours'
+      'cuisines' | 'seeking_platforms' | 'min_audience' | 'hours'
     >;
-    const [names, scores, avatars] = await Promise.all([
+    const [names, scores, avatars, budget] = await Promise.all([
       loadNames([...pairRows.map((p) => p.creator_id), ...creatorRows.map((c) => c.user_id)]),
       loadScores(creatorRows.map((c) => c.user_id)),
       loadAvatars(creatorRows.map((c) => c.user_id)),
+      loadBudget(),
     ]);
 
     // Every creator with how well they fit. Audience is followers across all their platforms.
@@ -169,7 +159,7 @@ export function RestaurantHome() {
       hidden: others.length - ranked.length,
       minAudience,
       names,
-      budget: me.monthly_collab_budget,
+      budget,
     };
   }, [userId]);
 
@@ -177,7 +167,6 @@ export function RestaurantHome() {
     <Screen title="Your collabs">
       <LoadView state={state}>
         {({ collabs, ranked, past, ratings, avatars, hidden, minAudience, names, budget }) => {
-          const used = budgetUsed(collabs);
           // Creators with an offer or collab still open; only one at a time per creator.
           const busy = new Set(collabs.filter((c) => !isEnded(c.status)).map((c) => c.creator_id));
           // They're left out of the suggestions until that collab is finished; it's listed
@@ -189,9 +178,27 @@ export function RestaurantHome() {
 
           return (
             <>
-              <ThemedText type="small" themeColor="textSecondary">
-                {used} of {budget} collabs used this month
-              </ThemedText>
+              {budget.budget_cents === null ? (
+                // No budget yet: offers still send freely, but nudge them to set one.
+                <Card>
+                  <ThemedText type="smallBold">Set a monthly budget</ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    Tell us the most you want comped food to cost you each month, and we&apos;ll
+                    warn you before an offer goes over it. Only your restaurant sees it.
+                  </ThemedText>
+                  <View style={styles.nudgeButton}>
+                    <Button
+                      label="Set a budget"
+                      variant="secondary"
+                      onPress={() => router.push('/profile')}
+                    />
+                  </View>
+                </Card>
+              ) : (
+                <ThemedText type="small" themeColor="textSecondary">
+                  Monthly budget: {describeBudget(budget)}
+                </ThemedText>
+              )}
 
               <CollabLists
                 collabs={collabs}
@@ -218,7 +225,6 @@ export function RestaurantHome() {
                           collabs.filter((c) => c.creator_id === creator.creatorId).length
                         }
                         busy={busy.has(creator.creatorId)}
-                        canOffer={used < budget}
                         onOffer={() => sendOffer(creator.creatorId)}
                         onRemoved={reload}
                       />
@@ -271,8 +277,7 @@ export function RestaurantHome() {
                           onPress={() => router.push(`/account/${creator.creatorId}`)}
                         />
                         <Button
-                          label={used < budget ? 'Send offer' : 'Monthly budget reached'}
-                          disabled={used >= budget}
+                          label="Send offer"
                           onPress={() => sendOffer(creator.creatorId)}
                         />
                       </View>
@@ -295,7 +300,6 @@ function PastCreatorCard({
   rating,
   collabCount,
   busy,
-  canOffer,
   onOffer,
   onRemoved,
 }: {
@@ -305,7 +309,6 @@ function PastCreatorCard({
   rating: { average: number; count: number } | undefined;
   collabCount: number;
   busy: boolean;
-  canOffer: boolean;
   onOffer: () => void;
   onRemoved: () => void;
 }) {
@@ -344,8 +347,7 @@ function PastCreatorCard({
         <View style={styles.actions}>
           {!busy && creator.hoursSet && creator.accepting ? (
             <Button
-              label={canOffer ? 'Send offer' : 'Monthly budget reached'}
-              disabled={!canOffer}
+              label="Send offer"
               onPress={onOffer}
             />
           ) : null}
@@ -372,6 +374,9 @@ function PastCreatorCard({
 }
 
 const styles = StyleSheet.create({
+  nudgeButton: {
+    marginTop: Spacing.two,
+  },
   actions: {
     gap: Spacing.two,
     marginTop: Spacing.two,

@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
@@ -10,8 +11,9 @@ import { Message } from '@/components/message';
 import { Screen } from '@/components/screen';
 import { Section } from '@/components/section';
 import { ThemedText } from '@/components/themed-text';
+import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
-import { formatDate, isEnded } from '@/lib/collab-status';
+import { formatDate, formatMoney, isEnded } from '@/lib/collab-status';
 import { loadAdminNames, loadCollabs, loadNames } from '@/lib/queries';
 import { rpc, RpcError, supabase } from '@/lib/supabase';
 import type { Profile } from '@/lib/types';
@@ -22,6 +24,9 @@ type AccountRow = Profile & { submitted_at: string | null; reviewed_at: string |
 /** The latest approval of each account: who approved it and when. */
 type Approval = { reviewerId: string | null; at: string };
 
+/** An offer sent over the restaurant's monthly budget (collab_costs, 0036). */
+type OverBudgetRow = { collab_id: string; over_budget_cents: number; budget_cents: number | null };
+
 /** Simple admin view (PRD 4): approvals, manual pairing (roadmap Phase 1), all collabs. */
 export function AdminHome() {
   const { session, profile } = useAuth();
@@ -29,7 +34,7 @@ export function AdminHome() {
   const signedInAs = profile?.display_name?.trim() || session?.user.email || 'Unknown';
 
   const { state, reload } = useLoad(async () => {
-    const [accounts, collabs, reviews] = await Promise.all([
+    const [accounts, collabs, reviews, overBudgetRows] = await Promise.all([
       supabase
         .from('profiles')
         .select('id, role, approval_status, display_name, review_note, submitted_at, reviewed_at')
@@ -41,6 +46,13 @@ export function AdminHome() {
         .select('user_id, reviewer_id, created_at')
         .eq('approved', true)
         .order('created_at', { ascending: false }),
+      // Offers restaurants sent over their monthly budget (0036), newest first.
+      supabase
+        .from('collab_costs')
+        .select('collab_id, over_budget_cents, budget_cents')
+        .not('over_budget_cents', 'is', null)
+        .order('created_at', { ascending: false })
+        .limit(50),
     ]);
     const rows = unwrap(accounts) as AccountRow[];
 
@@ -60,17 +72,19 @@ export function AdminHome() {
         Object.values(approvals).flatMap((a) => (a.reviewerId ? [a.reviewerId] : [])),
       ),
     ]);
-    return { accounts: rows, collabs, names, approvals, reviewerNames };
+    const overBudget = unwrap(overBudgetRows) as OverBudgetRow[];
+    return { accounts: rows, collabs, names, approvals, reviewerNames, overBudget };
   });
 
   return (
     <Screen title="Admin" subtitle={`Signed in as ${signedInAs}`}>
       <LoadView state={state}>
-        {({ accounts, collabs, names, approvals, reviewerNames }) => {
+        {({ accounts, collabs, names, approvals, reviewerNames, overBudget }) => {
           const pending = accounts.filter((a) => a.approval_status === 'pending');
           const approved = accounts.filter((a) => a.approval_status === 'approved');
           // Collabs that ended badly, for follow-up.
           const flagged = collabs.filter((c) => ['no_show', 'closed', 'expired'].includes(c.status));
+          const collabById = new Map(collabs.map((c) => [c.id, c]));
 
           return (
             <>
@@ -137,6 +151,33 @@ export function AdminHome() {
                       otherName={`${names[c.restaurant_id]} × ${names[c.creator_id]}`}
                     />
                   ))}
+                </Section>
+              ) : null}
+
+              {overBudget.some((o) => collabById.has(o.collab_id)) ? (
+                <Section title="Sent over budget">
+                  <ThemedText type="small" themeColor="textSecondary">
+                    Offers restaurants chose to send even though they went over their monthly
+                    budget. Creators never see this.
+                  </ThemedText>
+                  {overBudget.map((o) => {
+                    const c = collabById.get(o.collab_id);
+                    if (!c) return null;
+                    return (
+                      <View key={o.collab_id} style={styles.flaggedItem}>
+                        <ThemedText type="small" style={styles.overText}>
+                          {formatMoney(o.over_budget_cents)} over a{' '}
+                          {formatMoney(o.budget_cents ?? 0)} monthly budget ·{' '}
+                          {formatDate(c.offered_at)}
+                        </ThemedText>
+                        <CollabCard
+                          collab={c}
+                          role="admin"
+                          otherName={`${names[c.restaurant_id]} × ${names[c.creator_id]}`}
+                        />
+                      </View>
+                    );
+                  })}
                 </Section>
               ) : null}
 
@@ -241,3 +282,12 @@ function PairForm({
     </Section>
   );
 }
+
+const styles = StyleSheet.create({
+  flaggedItem: {
+    gap: Spacing.one,
+  },
+  overText: {
+    fontWeight: 600,
+  },
+});

@@ -1,16 +1,42 @@
+import { Bungee_400Regular, useFonts } from '@expo-google-fonts/bungee';
 import { DarkTheme, DefaultTheme, type Href, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
+import { Colors, DisplayFont } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/providers/auth-provider';
 
 SplashScreen.preventAutoHideAsync();
 
+/** Stack headers and screen backgrounds in the Memphis colors (constants/theme.ts). */
+function navigationTheme(scheme: 'light' | 'dark') {
+  const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
+  const c = Colors[scheme];
+  return {
+    ...base,
+    colors: {
+      ...base.colors,
+      primary: c.accent,
+      background: c.background,
+      card: c.background,
+      text: c.text,
+      border: c.border,
+    },
+    fonts: {
+      ...base.fonts,
+      heavy: { fontFamily: DisplayFont, fontWeight: '400' as const },
+    },
+  };
+}
+
 export default function RootLayout() {
   const colorScheme = useColorScheme();
+  // The display font; if it fails to load, titles fall back to the system font.
+  const [fontsLoaded, fontError] = useFonts({ Bungee_400Regular });
+  if (!fontsLoaded && !fontError) return null;
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={navigationTheme(colorScheme === 'dark' ? 'dark' : 'light')}>
       <AuthProvider>
         <RootStack />
       </AuthProvider>
@@ -61,7 +87,9 @@ function RootStack() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="collab/[id]" options={{ title: 'Collab' }} />
         <Stack.Screen name="offer/new" options={{ title: 'New offer' }} />
-        <Stack.Screen name="menu/[id]" options={{ title: 'Comp menu' }} />
+        <Stack.Screen name="offer/sent" options={{ title: 'Offer sent' }} />
+        <Stack.Screen name="menu/[id]" options={{ title: 'Comp list' }} />
+        <Stack.Screen name="menu-item/[id]" options={{ title: 'Menu item' }} />
         <Stack.Screen name="account/[id]" options={{ title: 'Profile' }} />
         <Stack.Screen name="creator-history/[id]" options={{ title: 'Collab history' }} />
       </Stack.Protected>

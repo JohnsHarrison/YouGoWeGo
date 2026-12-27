@@ -18,7 +18,7 @@ export type ShowcaseEntry = {
   id: string;
   /** A playable link, or null if the video isn't available. */
   url: string | null;
-  /** For screen readers, e.g. the comp menu name. */
+  /** For screen readers, e.g. the comp list name. */
   label: string;
   tags: string[];
   /** The collab's comp items, so item tags can show their photo. */

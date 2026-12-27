@@ -1,4 +1,4 @@
-// Comp menu item photos (public bucket `menu-photos`, see migration 0010).
+// Menu dish and comp list item photos (public bucket `menu-photos`, see migration 0010).
 
 import * as ImagePicker from 'expo-image-picker';
 

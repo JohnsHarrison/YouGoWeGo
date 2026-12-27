@@ -13,7 +13,8 @@ import { Pressable, View, StyleSheet } from 'react-native';
 import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
 
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { DisplayFont, hardShadow, MaxContentWidth, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/providers/auth-provider';
 
 export default function AppTabs() {
@@ -29,7 +30,12 @@ export default function AppTabs() {
           </TabTrigger>
           {profile?.role === 'restaurant' ? (
             <TabTrigger name="menus" href="/menus" asChild>
-              <TabButton>Menus</TabButton>
+              <TabButton>Menu</TabButton>
+            </TabTrigger>
+          ) : null}
+          {profile?.role === 'restaurant' ? (
+            <TabTrigger name="offers" href={'/offers' as Href} asChild>
+              <TabButton>Offer builder</TabButton>
             </TabTrigger>
           ) : null}
           {profile?.role === 'restaurant' ? (
@@ -47,28 +53,41 @@ export default function AppTabs() {
 }
 
 export function TabButton({ children, isFocused, ref, ...props }: TabTriggerSlotProps) {
+  const theme = useTheme();
   return (
     <Pressable
       {...props}
       // expo-router types this ref as RefAttributes<View>, which no longer matches RN 0.88's element ref type.
       ref={ref as ComponentProps<typeof Pressable>['ref']}
       style={({ pressed }) => pressed && styles.pressed}>
-      <ThemedView
-        type={isFocused ? 'backgroundSelected' : 'backgroundElement'}
-        style={styles.tabButtonView}>
-        <ThemedText type="small" themeColor={isFocused ? 'text' : 'textSecondary'}>
+      <View
+        style={[
+          styles.tabButtonView,
+          isFocused
+            ? [
+                { backgroundColor: theme.highlight, borderColor: theme.border },
+                hardShadow(theme.border, 2),
+              ]
+            : { borderColor: 'transparent' },
+        ]}>
+        <ThemedText
+          type={isFocused ? 'smallBold' : 'small'}
+          style={{ color: isFocused ? theme.onHighlight : theme.textSecondary }}>
           {children}
         </ThemedText>
-      </ThemedView>
+      </View>
     </Pressable>
   );
 }
 
 export function CustomTabList(props: TabListProps) {
+  const theme = useTheme();
   return (
     <View {...props} style={styles.tabListContainer}>
-      <ThemedView type="backgroundElement" style={styles.innerContainer}>
-        <ThemedText type="smallBold" style={styles.brandText}>
+      <ThemedView
+        type="backgroundElement"
+        style={[styles.innerContainer, { borderColor: theme.border }, hardShadow(theme.border)]}>
+        <ThemedText style={[styles.brandText, { textShadowColor: theme.titleShadow }]}>
           MeGoWeGo
         </ThemedText>
 
@@ -89,8 +108,9 @@ const styles = StyleSheet.create({
   },
   innerContainer: {
     paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.five,
+    paddingHorizontal: Spacing.four,
     borderRadius: Spacing.five,
+    borderWidth: 2,
     flexDirection: 'row',
     alignItems: 'center',
     flexGrow: 1,
@@ -99,6 +119,11 @@ const styles = StyleSheet.create({
   },
   brandText: {
     marginRight: 'auto',
+    fontFamily: DisplayFont,
+    fontWeight: 'normal',
+    fontSize: 18,
+    textShadowOffset: { width: 2, height: 2 },
+    textShadowRadius: 0.01,
   },
   pressed: {
     opacity: 0.7,
@@ -107,5 +132,6 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.one,
     paddingHorizontal: Spacing.three,
     borderRadius: Spacing.three,
+    borderWidth: 2,
   },
 });

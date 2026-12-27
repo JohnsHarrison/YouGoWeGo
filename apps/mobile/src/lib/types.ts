@@ -67,11 +67,11 @@ export type RestaurantProfile = {
   seeking_platforms: string[];
   seeking_style: string | null;
   min_audience: number | null;
-  monthly_collab_budget: number;
   /** Hours of operation: the days listed are the days it's open (migration 0022). */
   hours: WeeklyAvailability;
 };
 
+/** A comp list (comp_menus in the database): what the restaurant will comp on an offer. */
 export type CompMenu = {
   id: string;
   restaurant_id: string;
@@ -91,8 +91,32 @@ export type CompMenuItem = {
   allergens: string[];
   allergy_notes: string | null;
   photo_path: string | null;
-  /** Shared by copies of the same item on different menus; editing one updates all (0027). */
-  item_key: string;
+  /** The dish on the restaurant's menu this came from; null if the dish was deleted (0035). */
+  menu_item_id: string | null;
+  /** How many of this dish the creator gets (0035). */
+  quantity: number;
+};
+
+/** One dish on the restaurant's menu: everything it sells (0031). Private to the restaurant. */
+export type MenuItem = {
+  id: string;
+  restaurant_id: string;
+  name: string;
+  price_cents: number;
+  /** What it costs the restaurant to make (0033); null until one is entered. */
+  cost_cents: number | null;
+  ingredients: string | null;
+  allergens: string[];
+  allergy_notes: string | null;
+  photo_path: string | null;
+  /** The restaurant's own labels, used to filter the menu (0032). */
+  tags: string[];
+  /** Optional YYYY-MM-DD date the ingredients should be used by (0032). */
+  use_by: string | null;
+  /** The restaurant's note that this dish films well (0034). */
+  on_camera: boolean;
+  created_at: string;
+  updated_at: string;
 };
 
 export type Pair = {
@@ -120,7 +144,7 @@ export type Collab = {
   status: CollabStatus;
   comp_menu_name: string;
   comp_notes: string | null;
-  /** Copied from the comp menu when the offer was sent. Older offers lack the details. */
+  /** Copied from the comp list when the offer was sent. Older offers lack the details. */
   comp_items: CompItemSnapshot[];
   comp_total_cents: number;
   visit_window_start: string;
@@ -164,4 +188,6 @@ export type CompItemSnapshot = {
   allergens?: string[] | null;
   allergy_notes?: string | null;
   photo_path?: string | null;
+  /** How many the creator gets; missing on offers sent before 0035 (means 1). */
+  quantity?: number;
 };

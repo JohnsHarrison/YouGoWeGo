@@ -12,16 +12,22 @@ export default function AppTabs() {
   return (
     <NativeTabs
       backgroundColor={colors.background}
-      indicatorColor={colors.backgroundElement}
-      labelStyle={{ selected: { color: colors.text } }}>
+      indicatorColor={colors.highlight}
+      labelStyle={{ selected: { color: colors.text, fontWeight: 700 } }}
+      tintColor={colors.text}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="house" md="home" />
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="menus" hidden={profile?.role !== 'restaurant'}>
-        <NativeTabs.Trigger.Label>Menus</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>Menu</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="fork.knife" md="restaurant_menu" />
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="offers" hidden={profile?.role !== 'restaurant'}>
+        <NativeTabs.Trigger.Label>Offer builder</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="list.bullet.clipboard" md="assignment" />
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="showcase" hidden={profile?.role !== 'restaurant'}>

@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, type PressableProps } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { hardShadow, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 type ButtonProps = Omit<PressableProps, 'style' | 'children'> & {
@@ -9,6 +9,7 @@ type ButtonProps = Omit<PressableProps, 'style' | 'children'> & {
   variant?: 'primary' | 'secondary';
 };
 
+/** A chunky Memphis button: ink outline and a hard shadow it "presses into" when tapped. */
 export function Button({ label, variant = 'primary', disabled, ...rest }: ButtonProps) {
   const theme = useTheme();
   const isPrimary = variant === 'primary';
@@ -19,11 +20,17 @@ export function Button({ label, variant = 'primary', disabled, ...rest }: Button
       disabled={disabled}
       style={({ pressed }) => [
         styles.button,
-        { backgroundColor: isPrimary ? theme.text : theme.backgroundElement },
-        (pressed || disabled) && styles.dimmed,
+        {
+          backgroundColor: isPrimary ? theme.primary : theme.backgroundElement,
+          borderColor: theme.border,
+        },
+        pressed && !disabled ? styles.pressed : hardShadow(theme.border, disabled ? 2 : 4),
+        disabled && styles.disabled,
       ]}
       {...rest}>
-      <ThemedText type="smallBold" style={{ color: isPrimary ? theme.background : theme.text }}>
+      <ThemedText
+        type="smallBold"
+        style={[styles.label, { color: isPrimary ? theme.onPrimary : theme.text }]}>
         {label}
       </ThemedText>
     </Pressable>
@@ -32,12 +39,21 @@ export function Button({ label, variant = 'primary', disabled, ...rest }: Button
 
 const styles = StyleSheet.create({
   button: {
-    paddingVertical: Spacing.three,
+    paddingVertical: Spacing.three - Spacing.half,
     paddingHorizontal: Spacing.four,
-    borderRadius: Spacing.five,
+    borderRadius: Spacing.three,
+    borderWidth: 2,
     alignItems: 'center',
   },
-  dimmed: {
-    opacity: 0.6,
+  label: {
+    fontSize: 15,
+    letterSpacing: 0.3,
+  },
+  // Slide into where the shadow was, so the button looks pushed down.
+  pressed: {
+    transform: [{ translateX: 3 }, { translateY: 3 }],
+  },
+  disabled: {
+    opacity: 0.5,
   },
 });

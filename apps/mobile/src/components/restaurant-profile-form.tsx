@@ -8,6 +8,7 @@ import { Button } from '@/components/button';
 import { ChipSelect } from '@/components/chip-select';
 import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
+import { MoneyField } from '@/components/money-field';
 import { Section } from '@/components/section';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
@@ -28,17 +29,32 @@ export function RestaurantProfileForm({ onSaved }: { onSaved?: () => void }) {
   const userId = session!.user.id;
 
   const { state } = useLoad(async () => {
-    const result = await supabase
-      .from('restaurant_profiles')
-      .select('*')
-      .eq('user_id', userId)
-      .maybeSingle();
-    return unwrap(result) as RestaurantProfile | null;
+    const [profile, budget] = await Promise.all([
+      supabase.from('restaurant_profiles').select('*').eq('user_id', userId).maybeSingle(),
+      // Kept apart from the profile (which creators can read) so only the restaurant sees it.
+      supabase
+        .from('restaurant_budgets')
+        .select('monthly_budget_cents')
+        .eq('restaurant_id', userId)
+        .maybeSingle(),
+    ]);
+    return {
+      profile: unwrap(profile) as RestaurantProfile | null,
+      budgetCents:
+        (unwrap(budget) as { monthly_budget_cents: number } | null)?.monthly_budget_cents ?? null,
+    };
   }, [userId]);
 
   return (
     <LoadView state={state}>
-      {(data) => <Form userId={userId} initial={data} onSaved={onSaved} />}
+      {(data) => (
+        <Form
+          userId={userId}
+          initial={data.profile}
+          initialBudget={data.budgetCents}
+          onSaved={onSaved}
+        />
+      )}
     </LoadView>
   );
 }
@@ -46,10 +62,12 @@ export function RestaurantProfileForm({ onSaved }: { onSaved?: () => void }) {
 function Form({
   userId,
   initial,
+  initialBudget,
   onSaved,
 }: {
   userId: string;
   initial: RestaurantProfile | null;
+  initialBudget: number | null;
   onSaved?: () => void;
 }) {
   const [name, setName] = useState(initial?.name ?? '');
@@ -67,7 +85,8 @@ function Form({
   const [minAudience, setMinAudience] = useState(
     formatCountInput(initial?.min_audience?.toString() ?? ''),
   );
-  const [budget, setBudget] = useState(initial?.monthly_collab_budget?.toString() ?? '4');
+  /** Monthly budget in cents; null for none. */
+  const [budget, setBudget] = useState<number | null>(initialBudget);
   const [hours, setHours] = useState<WeeklyAvailability>(initial?.hours ?? {});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -85,10 +104,6 @@ function Form({
       if (city.trim() && !splitCityState(city).state) {
         throw new Error('Pick the state for your city.');
       }
-      const budgetNumber = Number(budget);
-      if (!Number.isInteger(budgetNumber) || budgetNumber < 1) {
-        throw new Error('Monthly collabs must be a whole number, 1 or more.');
-      }
       unwrap(
         await supabase.from('restaurant_profiles').upsert({
           user_id: userId,
@@ -102,11 +117,22 @@ function Form({
           seeking_platforms: seekingPlatforms,
           seeking_style: seekingStyle.trim() || null,
           min_audience: parseCount(minAudience),
-          monthly_collab_budget: budgetNumber,
           hours,
           updated_at: new Date().toISOString(),
         }),
       );
+      // After the profile, which the budget row refers to. Blank means no budget.
+      if (budget === null) {
+        unwrap(await supabase.from('restaurant_budgets').delete().eq('restaurant_id', userId));
+      } else {
+        unwrap(
+          await supabase.from('restaurant_budgets').upsert({
+            restaurant_id: userId,
+            monthly_budget_cents: budget,
+            updated_at: new Date().toISOString(),
+          }),
+        );
+      }
       unwrap(
         await supabase.from('profiles').update({ display_name: name.trim() }).eq('id', userId),
       );
@@ -188,14 +214,18 @@ function Form({
         />
       </Section>
 
-      <Section title="Budget">
-        <TextField
-          label="Collabs per month"
-          hint="Offers stop once accepted collabs plus open offers reach this number."
-          keyboardType="number-pad"
+      <Section title="Monthly budget">
+        <MoneyField
+          label="Monthly budget (optional)"
+          accessibilityLabel="Monthly budget in dollars"
           value={budget}
-          onChangeText={setBudget}
+          onChange={setBudget}
         />
+        <ThemedText type="small" themeColor="textSecondary">
+          The most you want comped food to cost you to make each month. Each offer you send
+          counts its cost against this; you&apos;ll get a warning before going over. Leave blank
+          for no budget. Only your restaurant sees this.
+        </ThemedText>
       </Section>
 
       {message ? <Message>{message}</Message> : null}
