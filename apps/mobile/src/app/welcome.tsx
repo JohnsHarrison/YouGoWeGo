@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/avatar';
 import { HorizontalScroll } from '@/components/horizontal-scroll';
 import { LoadView } from '@/components/load-view';
+import { PalettePicker } from '@/components/palette-picker';
 import { Message } from '@/components/message';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -130,6 +131,7 @@ function Home({ restaurants }: { restaurants: BrowseRestaurant[] }) {
               Log in / Create account
             </ThemedText>
           </Pressable>
+          <PalettePicker style={{ alignSelf: 'center' }} />
         </View>
         {!wide ? <View style={[styles.inner, styles.searchRow]}>{searchBar}</View> : null}
       </View>
@@ -351,6 +353,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.four,
   },
   topBar: {
+    // Above the page below, so the open palette dropdown covers it.
+    zIndex: 10,
     paddingBottom: Spacing.three,
     gap: Spacing.three,
   },

@@ -1,4 +1,3 @@
-import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -9,6 +8,8 @@ import { Card } from '@/components/card';
 import { ChipSelect } from '@/components/chip-select';
 import { ChoiceChips } from '@/components/choice-chips';
 import { CompListView } from '@/components/comp-list-view';
+import { DishPicture } from '@/components/dish-picture';
+import { DietaryBadges } from '@/components/menu-item-details';
 import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
 import { MoneyField } from '@/components/money-field';
@@ -24,19 +25,21 @@ import { formatMoney, todayIso } from '@/lib/collab-status';
 import { COMP_LIST_SELECT, type CompListWithCosts } from '@/lib/comp-lists';
 import {
   allTags,
-  describeProfit,
+  describeCost,
+  describePrice,
   describeUseBy,
   filterAndSort,
+  MENU_ITEM_SELECT,
   MENU_SORTS,
   type MenuSort,
   urgencyColors,
   USE_BY_FILTERS,
   type UseByFilter,
+  variantsOf,
 } from '@/lib/menu';
-import { menuPhotoUrl } from '@/lib/menu-photos';
 import { goBack } from '@/lib/navigation';
 import { supabase } from '@/lib/supabase';
-import type { CompItemSnapshot, CompMenuItem, MenuItem } from '@/lib/types';
+import type { CompItemSnapshot, CompMenuItem, MenuItem, MenuItemVariant } from '@/lib/types';
 import { useAuth } from '@/providers/auth-provider';
 
 /** Same limit as the database (0035). */
@@ -50,13 +53,25 @@ type Line = {
   key: string;
   /** The dish on the Menu; null when the dish has since been deleted. */
   menuItemId: string | null;
+  /**
+   * The dish's chosen variant (0039). Required when the dish has variants; null until one
+   * is picked (e.g. variants were added to the dish after the list was saved).
+   */
+  variantId: string | null;
   quantity: number;
   /** For an item whose dish was deleted: the copy saved on the comp list. */
   saved: CompMenuItem | null;
+  /** The copy saved on the comp list, kept for its variant label. */
+  savedVariantLabel: string | null;
 };
 
-/** The dish whose missing cost is being asked for, and whether to add it afterwards. */
-type CostPrompt = { dishId: string; thenAdd: boolean };
+/**
+ * The dish (and variant, for a dish with variants) whose missing cost is being asked for,
+ * and whether to add it afterwards.
+ */
+type CostPrompt = { dishId: string; variantId: string | null; thenAdd: boolean };
+
+const costKey = (dishId: string, variantId: string | null) => `${dishId}:${variantId ?? ''}`;
 
 let nextKey = 0;
 const newKey = () => `line-${nextKey++}`;
@@ -80,7 +95,7 @@ export default function CompListScreen() {
             .then((result) => unwrap(result) as unknown as CompListWithCosts),
       supabase
         .from('menu_items')
-        .select('*')
+        .select(MENU_ITEM_SELECT)
         .eq('restaurant_id', userId)
         .order('name')
         .then((result) => unwrap(result) as MenuItem[]),
@@ -122,12 +137,18 @@ function Builder({
     [...(list?.comp_menu_items ?? [])]
       .sort((a, b) => a.position - b.position)
       .map((item) => {
-        const linked = item.menu_item_id && initialDishes.some((d) => d.id === item.menu_item_id);
+        const dish = item.menu_item_id
+          ? initialDishes.find((d) => d.id === item.menu_item_id)
+          : undefined;
+        const variantStillThere =
+          !!dish && !!item.variant_id && variantsOf(dish).some((v) => v.id === item.variant_id);
         return {
           key: newKey(),
-          menuItemId: linked ? item.menu_item_id : null,
+          menuItemId: dish ? dish.id : null,
+          variantId: variantStillThere ? item.variant_id : null,
           quantity: item.quantity,
-          saved: linked ? null : item,
+          saved: dish ? null : item,
+          savedVariantLabel: item.variant_label,
         };
       }),
   );
@@ -154,50 +175,104 @@ function Builder({
   function creatorCopy(line: Line): CompItemSnapshot {
     const dish = lineDish(line);
     const source = dish
-      ? { ...dish, retail_value_cents: dish.price_cents }
+      ? { ...dish, retail_value_cents: linePrice(line) }
       : line.saved!;
     return {
       name: source.name,
+      variant: lineVariantLabel(line),
       retail_value_cents: source.retail_value_cents,
       quantity: line.quantity,
       ingredients: source.ingredients,
       allergens: source.allergens,
       allergy_notes: source.allergy_notes,
+      badges: source.badges,
       photo_path: source.photo_path,
     };
   }
 
   // Totals: menu value (price × quantity) and cost to make, against the budget.
   const lineDish = (line: Line) => (line.menuItemId ? dishById.get(line.menuItemId) : undefined);
-  const linePrice = (line: Line) => lineDish(line)?.price_cents ?? line.saved?.retail_value_cents ?? 0;
+  function lineVariant(line: Line): MenuItemVariant | undefined {
+    const dish = lineDish(line);
+    return dish && line.variantId ? variantsOf(dish).find((v) => v.id === line.variantId) : undefined;
+  }
+  /** A line whose dish has variants but none picked yet: it can't be saved like this. */
+  const needsVariant = (line: Line) => {
+    const dish = lineDish(line);
+    return !!dish && variantsOf(dish).length > 0 && !lineVariant(line);
+  };
+  function lineVariantLabel(line: Line) {
+    if (lineDish(line)) return lineVariant(line)?.label ?? null;
+    return line.savedVariantLabel;
+  }
+  function linePrice(line: Line) {
+    return (
+      lineVariant(line)?.price_cents ??
+      lineDish(line)?.price_cents ??
+      line.saved?.retail_value_cents ??
+      0
+    );
+  }
+  /** The chosen variant's cost, or the dish's; null when none is entered (or none picked). */
+  function lineCost(line: Line) {
+    const dish = lineDish(line);
+    if (!dish) return null;
+    if (variantsOf(dish).length) return lineVariant(line)?.cost_cents ?? null;
+    return dish.cost_cents;
+  }
+  const lineName = (line: Line) => {
+    const label = lineVariantLabel(line);
+    const base = lineDish(line)?.name ?? line.saved?.name ?? 'dish';
+    return label ? `${base} (${label})` : base;
+  };
   const retail = lines.reduce((sum, l) => sum + linePrice(l) * l.quantity, 0);
   const { cost, missing } = listCost(
-    lines.map((l) => ({ quantity: l.quantity, cost_cents: lineDish(l)?.cost_cents ?? null })),
+    lines.map((l) => ({ quantity: l.quantity, cost_cents: lineCost(l) })),
   );
 
   const tagOptions = allTags(dishes);
   const activeTags = tags.filter((t) => tagOptions.some((o) => o.toLowerCase() === t.toLowerCase()));
   const shownDishes = filterAndSort(dishes, { tags: activeTags, useBy, onCamera, sort }, today);
 
-  function addLine(dishId: string) {
+  /** Adds one of a dish (in one variant): a new line, or one more on its existing line. */
+  function addLine(dishId: string, variantId: string | null) {
     setLines((current) => {
-      const existing = current.find((l) => l.menuItemId === dishId);
+      const existing = current.find((l) => l.menuItemId === dishId && l.variantId === variantId);
       if (existing) {
         return current.map((l) =>
           l === existing ? { ...l, quantity: Math.min(l.quantity + 1, MAX_QUANTITY) } : l,
         );
       }
-      return [...current, { key: newKey(), menuItemId: dishId, quantity: 1, saved: null }];
+      return [
+        ...current,
+        {
+          key: newKey(),
+          menuItemId: dishId,
+          variantId,
+          quantity: 1,
+          saved: null,
+          savedVariantLabel: null,
+        },
+      ];
     });
   }
 
-  /** Adds a dish, first asking for its cost if it has none (the restaurant can skip that). */
-  function addDish(dish: MenuItem) {
-    if (dish.cost_cents === null && !skippedCost.has(dish.id)) {
-      setPrompt({ dishId: dish.id, thenAdd: true });
+  /**
+   * Adds a dish (a dish with variants is always added as one of them), first asking for its
+   * cost if it has none. The restaurant can skip that.
+   */
+  function addDish(dish: MenuItem, variant: MenuItemVariant | null) {
+    const missingCost = variant ? variant.cost_cents === null : dish.cost_cents === null;
+    const variantId = variant?.id ?? null;
+    if (missingCost && !skippedCost.has(costKey(dish.id, variantId))) {
+      setPrompt({ dishId: dish.id, variantId, thenAdd: true });
       return;
     }
-    addLine(dish.id);
+    addLine(dish.id, variantId);
+  }
+
+  function setLineVariant(key: string, variantId: string) {
+    setLines((current) => current.map((l) => (l.key === key ? { ...l, variantId } : l)));
   }
 
   function setQuantity(key: string, quantity: number) {
@@ -208,17 +283,40 @@ function Builder({
     );
   }
 
-  /** Saves the cost on the dish itself, so the Menu and every comp list use it. */
-  async function saveCost(dishId: string, cents: number, thenAdd: boolean) {
-    unwrap(await supabase.from('menu_items').update({ cost_cents: cents }).eq('id', dishId));
-    setDishes((current) => current.map((d) => (d.id === dishId ? { ...d, cost_cents: cents } : d)));
-    if (thenAdd) addLine(dishId);
+  /**
+   * Saves the cost on the dish (or the variant) itself, so the Menu and every comp list use
+   * it.
+   */
+  async function saveCost({ dishId, variantId, thenAdd }: CostPrompt, cents: number) {
+    if (variantId) {
+      unwrap(
+        await supabase.from('menu_item_variants').update({ cost_cents: cents }).eq('id', variantId),
+      );
+      setDishes((current) =>
+        current.map((d) =>
+          d.id === dishId
+            ? {
+                ...d,
+                menu_item_variants: (d.menu_item_variants ?? []).map((v) =>
+                  v.id === variantId ? { ...v, cost_cents: cents } : v,
+                ),
+              }
+            : d,
+        ),
+      );
+    } else {
+      unwrap(await supabase.from('menu_items').update({ cost_cents: cents }).eq('id', dishId));
+      setDishes((current) =>
+        current.map((d) => (d.id === dishId ? { ...d, cost_cents: cents } : d)),
+      );
+    }
+    if (thenAdd) addLine(dishId, variantId);
     setPrompt(null);
   }
 
-  function skipCost(dishId: string, thenAdd: boolean) {
-    setSkippedCost((current) => new Set(current).add(dishId));
-    if (thenAdd) addLine(dishId);
+  function skipCost({ dishId, variantId, thenAdd }: CostPrompt) {
+    setSkippedCost((current) => new Set(current).add(costKey(dishId, variantId)));
+    if (thenAdd) addLine(dishId, variantId);
     setPrompt(null);
   }
 
@@ -228,26 +326,34 @@ function Builder({
     try {
       if (!name.trim()) throw new Error('Give the comp list a name.');
       if (lines.length === 0) throw new Error('Add at least one dish from your Menu.');
+      const unpicked = lines.find(needsVariant);
+      if (unpicked) throw new Error(`Pick a variant of ${lineDish(unpicked)!.name}.`);
       const rows = lines.map((line, position) => {
         const dish = lineDish(line);
-        // Name, price and details are copied from the dish (creators read this copy on
-        // offers). The cost is never copied: it stays on the dish.
+        // Name, price and details are copied from the dish and its variant (creators read
+        // this copy on offers). The cost is never copied: it stays on the dish or variant.
         if (dish) {
+          const variant = lineVariant(line);
           return {
             menu_item_id: dish.id,
+            variant_id: variant?.id ?? null,
+            variant_label: variant?.label ?? null,
             quantity: line.quantity,
             position,
             name: dish.name,
-            retail_value_cents: dish.price_cents,
+            retail_value_cents: linePrice(line),
             ingredients: dish.ingredients,
             allergens: dish.allergens,
             allergy_notes: dish.allergy_notes,
+            badges: dish.badges,
             photo_path: dish.photo_path,
           };
         }
         const saved = line.saved!;
         return {
           menu_item_id: null,
+          variant_id: null,
+          variant_label: saved.variant_label,
           quantity: line.quantity,
           position,
           name: saved.name,
@@ -255,6 +361,7 @@ function Builder({
           ingredients: saved.ingredients,
           allergens: saved.allergens,
           allergy_notes: saved.allergy_notes,
+          badges: saved.badges,
           photo_path: saved.photo_path,
         };
       });
@@ -310,6 +417,15 @@ function Builder({
   }
 
   const promptDish = prompt ? dishById.get(prompt.dishId) : undefined;
+  const promptVariant =
+    prompt && promptDish && prompt.variantId
+      ? variantsOf(promptDish).find((v) => v.id === prompt.variantId)
+      : undefined;
+  const promptName = promptDish
+    ? promptVariant
+      ? `${promptDish.name} (${promptVariant.label})`
+      : promptDish.name
+    : '';
 
   return (
     <>
@@ -347,24 +463,37 @@ function Builder({
         ) : (
           lines.map((line) => {
             const dish = lineDish(line);
+            const variants = dish ? variantsOf(dish) : [];
+            const unpicked = needsVariant(line);
+            const lineCostCents = lineCost(line);
             return (
-              <Card key={line.key}>
+              <Card
+                key={line.key}
+                style={unpicked ? [styles.prompt, { borderColor: theme.danger }] : undefined}>
                 <View style={styles.lineTop}>
                   <View style={styles.flex}>
-                    <ThemedText type="smallBold">{dish?.name ?? line.saved?.name}</ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {formatMoney(linePrice(line))} each
-                      {dish?.cost_cents != null ? ` · ${formatMoney(dish.cost_cents)} to make` : ''}
-                    </ThemedText>
+                    <ThemedText type="smallBold">{lineName(line)}</ThemedText>
+                    {unpicked ? (
+                      <ThemedText type="small" style={[styles.link, { color: theme.danger }]}>
+                        Pick a variant below.
+                      </ThemedText>
+                    ) : (
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {formatMoney(linePrice(line))} each
+                        {lineCostCents !== null ? ` · ${formatMoney(lineCostCents)} to make` : ''}
+                      </ThemedText>
+                    )}
                     {!dish ? (
                       <ThemedText type="small" themeColor="textSecondary">
                         No longer on your Menu. Its saved copy stays on this list; no cost is
                         counted.
                       </ThemedText>
-                    ) : dish.cost_cents === null ? (
+                    ) : !unpicked && lineCostCents === null ? (
                       <Pressable
                         accessibilityRole="button"
-                        onPress={() => setPrompt({ dishId: dish.id, thenAdd: false })}>
+                        onPress={() =>
+                          setPrompt({ dishId: dish.id, variantId: line.variantId, thenAdd: false })
+                        }>
                         <ThemedText type="small" style={[styles.link, { color: theme.accent }]}>
                           No cost entered (counted as $0). Add cost
                         </ThemedText>
@@ -372,17 +501,35 @@ function Builder({
                     ) : null}
                   </View>
                   <Stepper
-                    label={dish?.name ?? line.saved?.name ?? 'dish'}
+                    label={lineName(line)}
                     value={line.quantity}
                     onChange={(q) => setQuantity(line.key, q)}
                   />
                 </View>
-                {prompt && promptDish && !prompt.thenAdd && prompt.dishId === line.menuItemId ? (
+                {variants.length ? (
+                  <ChipSelect
+                    label="Variant"
+                    options={variants.map(variantChip)}
+                    selected={variants.filter((v) => v.id === line.variantId).map(variantChip)}
+                    onChange={(chips) => {
+                      const current = variants.find((v) => v.id === line.variantId);
+                      const picked = variants.find(
+                        (v) => v !== current && chips.includes(variantChip(v)),
+                      );
+                      if (picked) setLineVariant(line.key, picked.id);
+                    }}
+                  />
+                ) : null}
+                {prompt &&
+                promptDish &&
+                !prompt.thenAdd &&
+                prompt.dishId === line.menuItemId &&
+                prompt.variantId === line.variantId ? (
                   <CostPromptCard
-                    dish={promptDish}
+                    name={lineName(line)}
                     thenAdd={false}
-                    onSave={(cents) => saveCost(promptDish.id, cents, false)}
-                    onSkip={() => skipCost(promptDish.id, false)}
+                    onSave={(cents) => saveCost(prompt, cents)}
+                    onSkip={() => skipCost(prompt)}
                   />
                 ) : null}
                 <Pressable
@@ -443,10 +590,10 @@ function Builder({
           <>
             {prompt && promptDish && prompt.thenAdd ? (
               <CostPromptCard
-                dish={promptDish}
+                name={promptName}
                 thenAdd
-                onSave={(cents) => saveCost(promptDish.id, cents, true)}
-                onSkip={() => skipCost(promptDish.id, true)}
+                onSave={(cents) => saveCost(prompt, cents)}
+                onSkip={() => skipCost(prompt)}
               />
             ) : null}
             <View style={styles.row}>
@@ -491,8 +638,11 @@ function Builder({
                     key={dish.id}
                     dish={dish}
                     today={today}
-                    inList={lines.find((l) => l.menuItemId === dish.id)?.quantity ?? 0}
-                    onAdd={() => addDish(dish)}
+                    inList={(variantId) =>
+                      lines.find((l) => l.menuItemId === dish.id && l.variantId === variantId)
+                        ?.quantity ?? 0
+                    }
+                    onAdd={(variant) => addDish(dish, variant)}
                   />
                 ))
               )
@@ -554,7 +704,13 @@ function Stepper({
   );
 }
 
-/** A dish on the Menu, with what it costs and earns, and a button to add it. */
+/** "Large · $6.00", as a variant's chip and add button read. */
+const variantChip = (v: MenuItemVariant) => `${v.label} · ${formatMoney(v.price_cents)}`;
+
+/**
+ * A dish on the Menu, with what it costs and earns, and a button to add it. A dish with
+ * variants has one add button per variant instead: offers must name one.
+ */
 function DishRow({
   dish,
   today,
@@ -563,33 +719,32 @@ function DishRow({
 }: {
   dish: MenuItem;
   today: string;
-  inList: number;
-  onAdd: () => void;
+  /** How many of the dish (in this variant) are already on the list. */
+  inList: (variantId: string | null) => number;
+  onAdd: (variant: MenuItemVariant | null) => void;
 }) {
   const useByLabel = dish.use_by ? describeUseBy(dish.use_by, today) : null;
   const colors = useByLabel ? urgencyColors(useByLabel.urgency) : null;
-  const profit = dish.cost_cents === null ? null : describeProfit(dish.price_cents, dish.cost_cents);
+  const variants = variantsOf(dish);
+  const profit = describeCost(dish);
+  const count = inList(null);
   return (
     <Card>
       <View style={styles.dishRow}>
-        {dish.photo_path ? (
-          <Image
-            source={{ uri: menuPhotoUrl(dish.photo_path) }}
-            style={styles.thumb}
-            contentFit="cover"
-            accessibilityLabel={`Photo of ${dish.name}`}
-          />
-        ) : null}
+        <DishPicture
+          name={dish.name}
+          photoPath={dish.photo_path}
+          width={48}
+          borderRadius={Spacing.two}
+        />
         <View style={styles.flex}>
           <ThemedText type="smallBold">
             {dish.name}
             {dish.on_camera ? ' 📷' : ''}
           </ThemedText>
+          <DietaryBadges badges={dish.badges} />
           <ThemedText type="small" themeColor="textSecondary">
-            {formatMoney(dish.price_cents)}
-            {dish.cost_cents === null
-              ? ' · no cost entered'
-              : ` · ${formatMoney(dish.cost_cents)} to make · ${profit!.text}`}
+            {describePrice(dish)} · {profit ? profit.text : 'no cost entered'}
           </ThemedText>
           {useByLabel ? (
             colors ? (
@@ -605,12 +760,30 @@ function DishRow({
             )
           ) : null}
         </View>
-        <Button
-          label={inList ? `Add another (${inList})` : 'Add'}
-          variant={inList ? 'secondary' : 'primary'}
-          onPress={onAdd}
-        />
+        {variants.length ? null : (
+          <Button
+            label={count ? `Add another (${count})` : 'Add'}
+            variant={count ? 'secondary' : 'primary'}
+            onPress={() => onAdd(null)}
+          />
+        )}
       </View>
+      {variants.length ? (
+        <View style={styles.variantButtons}>
+          {variants.map((v) => {
+            const n = inList(v.id);
+            return (
+              <Button
+                key={v.id}
+                label={`+ ${variantChip(v)}${n ? ` (${n})` : ''}`}
+                accessibilityLabel={`Add ${dish.name} (${v.label})${n ? `, ${n} on the list` : ''}`}
+                variant={n ? 'secondary' : 'primary'}
+                onPress={() => onAdd(v)}
+              />
+            );
+          })}
+        </View>
+      ) : null}
     </Card>
   );
 }
@@ -620,12 +793,13 @@ function DishRow({
  * Optional: the restaurant can add the dish without one.
  */
 function CostPromptCard({
-  dish,
+  name,
   thenAdd,
   onSave,
   onSkip,
 }: {
-  dish: MenuItem;
+  /** The dish, with its variant in brackets. */
+  name: string;
   thenAdd: boolean;
   onSave: (cents: number) => Promise<void>;
   onSkip: () => void;
@@ -649,13 +823,13 @@ function CostPromptCard({
 
   return (
     <Card style={[styles.prompt, { borderColor: theme.accent }]}>
-      <ThemedText type="smallBold">What does {dish.name} cost to make?</ThemedText>
+      <ThemedText type="smallBold">What does {name} cost to make?</ThemedText>
       <ThemedText type="small" themeColor="textSecondary">
         Add it for an accurate offer cost and budget tally. It&apos;s saved on the dish, so you
         only enter it once. Optional: skip it if you don&apos;t know.
       </ThemedText>
       <MoneyField
-        accessibilityLabel={`Cost to make ${dish.name}`}
+        accessibilityLabel={`Cost to make ${name}`}
         value={cents}
         onChange={setCents}
       />
@@ -728,15 +902,16 @@ const styles = StyleSheet.create({
     minWidth: 24,
     textAlign: 'center',
   },
+  variantButtons: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.two,
+    marginTop: Spacing.three,
+  },
   dishRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.three,
-  },
-  thumb: {
-    width: 48,
-    height: 48,
-    borderRadius: Spacing.two,
   },
   pill: {
     alignSelf: 'flex-start',

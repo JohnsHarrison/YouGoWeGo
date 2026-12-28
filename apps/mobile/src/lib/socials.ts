@@ -8,6 +8,11 @@ const PROFILE_URLS: Record<string, (handle: string) => string> = {
   X: (h) => `https://x.com/${h}`,
 };
 
+/** What to call a platform: the site's own name for "Other" ("Substack"), else the platform. */
+export function platformName(p: { platform: string; site_name?: string | null }) {
+  return p.platform === 'Other' && p.site_name?.trim() ? p.site_name.trim() : p.platform;
+}
+
 /** The profile link for a handle, or null for "Other" platforms we can't link to. */
 export function profileUrl(platform: string, handle: string) {
   const bare = handle.trim().replace(/^@+/, '');

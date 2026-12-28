@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { DeleteAccount } from '@/components/delete-account';
 import { CreatorProfileForm } from '@/components/creator-profile-form';
 import { Message } from '@/components/message';
 import { RestaurantProfileForm } from '@/components/restaurant-profile-form';
@@ -50,6 +51,7 @@ export default function PendingScreen() {
 
       <Button label="Check again" onPress={refreshProfile} />
       <Button label="Sign out" variant="secondary" onPress={() => supabase.auth.signOut()} />
+      <DeleteAccount />
     </Screen>
   );
 }

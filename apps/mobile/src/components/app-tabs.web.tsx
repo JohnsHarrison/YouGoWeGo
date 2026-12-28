@@ -13,8 +13,8 @@ import { Pressable, View, StyleSheet } from 'react-native';
 import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
 
-import { DisplayFont, hardShadow, MaxContentWidth, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { DisplayFont, MaxContentWidth, Spacing } from '@/constants/theme';
+import { useDisplayFont, useShadow, useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/providers/auth-provider';
 
 export default function AppTabs() {
@@ -54,6 +54,7 @@ export default function AppTabs() {
 
 export function TabButton({ children, isFocused, ref, ...props }: TabTriggerSlotProps) {
   const theme = useTheme();
+  const shadow = useShadow();
   return (
     <Pressable
       {...props}
@@ -66,7 +67,7 @@ export function TabButton({ children, isFocused, ref, ...props }: TabTriggerSlot
           isFocused
             ? [
                 { backgroundColor: theme.highlight, borderColor: theme.border },
-                hardShadow(theme.border, 2),
+                shadow(2),
               ]
             : { borderColor: 'transparent' },
         ]}>
@@ -82,12 +83,22 @@ export function TabButton({ children, isFocused, ref, ...props }: TabTriggerSlot
 
 export function CustomTabList(props: TabListProps) {
   const theme = useTheme();
+  const shadow = useShadow();
+  const displayFont = useDisplayFont();
   return (
     <View {...props} style={styles.tabListContainer}>
       <ThemedView
         type="backgroundElement"
-        style={[styles.innerContainer, { borderColor: theme.border }, hardShadow(theme.border)]}>
-        <ThemedText style={[styles.brandText, { textShadowColor: theme.titleShadow }]}>
+        style={[styles.innerContainer, { borderColor: theme.border }, shadow()]}>
+        <ThemedText
+          style={[
+            styles.brandText,
+            {
+              textShadowColor: theme.titleShadow,
+              fontFamily: displayFont,
+              fontWeight: displayFont === DisplayFont ? 'normal' : 700,
+            },
+          ]}>
           MeGoWeGo
         </ThemedText>
 

@@ -37,7 +37,6 @@ export type CreatorProfile = {
   /** Off while the creator can't take offers; their availability is kept (migration 0024). */
   accepting_offers: boolean;
   /** Show "Made with <creator>" and their socials on Showcase videos (migration 0030). */
-  show_credit: boolean;
 };
 
 export type CreatorPlatform = {
@@ -46,6 +45,8 @@ export type CreatorPlatform = {
   platform: string;
   handle: string;
   follower_count: number | null;
+  /** The site or app's name when platform is "Other" (migration 0040), else null. */
+  site_name: string | null;
 };
 
 export type PortfolioSample = {
@@ -90,11 +91,31 @@ export type CompMenuItem = {
   ingredients: string | null;
   allergens: string[];
   allergy_notes: string | null;
+  /** Dietary badges: GF, GFO, V, VO, VG (0038). */
+  badges: string[];
   photo_path: string | null;
   /** The dish on the restaurant's menu this came from; null if the dish was deleted (0035). */
   menu_item_id: string | null;
   /** How many of this dish the creator gets (0035). */
   quantity: number;
+  /** The dish's variant (size etc.); null for a dish without variants (0039). */
+  variant_id: string | null;
+  /** The variant's label, copied like the name so creators can read it (0039). */
+  variant_label: string | null;
+};
+
+/**
+ * One version of a dish (a size, an ounce count, a portion...) with its own price and cost
+ * (0039). Private to the restaurant.
+ */
+export type MenuItemVariant = {
+  id: string;
+  menu_item_id: string;
+  label: string;
+  price_cents: number;
+  /** Null until one is entered. */
+  cost_cents: number | null;
+  position: number;
 };
 
 /** One dish on the restaurant's menu: everything it sells (0031). Private to the restaurant. */
@@ -108,6 +129,8 @@ export type MenuItem = {
   ingredients: string | null;
   allergens: string[];
   allergy_notes: string | null;
+  /** Dietary badges: GF, GFO, V, VO, VG (0038). */
+  badges: string[];
   photo_path: string | null;
   /** The restaurant's own labels, used to filter the menu (0032). */
   tags: string[];
@@ -117,6 +140,11 @@ export type MenuItem = {
   on_camera: boolean;
   created_at: string;
   updated_at: string;
+  /**
+   * Its variants, when loaded with MENU_ITEM_SELECT (0039). With variants, price_cents is
+   * the lowest variant price and cost_cents is null; each variant has its own.
+   */
+  menu_item_variants?: MenuItemVariant[];
 };
 
 export type Pair = {
@@ -183,10 +211,14 @@ export type Video = {
 
 export type CompItemSnapshot = {
   name: string;
+  /** The variant's label, e.g. "Large" (0039); missing for dishes without variants. */
+  variant?: string | null;
   retail_value_cents: number;
   ingredients?: string | null;
   allergens?: string[] | null;
   allergy_notes?: string | null;
+  /** Dietary badges (0038); missing on older offers. */
+  badges?: string[] | null;
   photo_path?: string | null;
   /** How many the creator gets; missing on offers sent before 0035 (means 1). */
   quantity?: number;

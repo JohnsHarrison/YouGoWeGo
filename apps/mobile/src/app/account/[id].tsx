@@ -19,6 +19,7 @@ import { describeAvailability } from '@/lib/availability';
 import type { AvatarInfo } from '@/lib/avatar';
 import { displayPhone, formatDate, formatHandle } from '@/lib/collab-status';
 import { openUserLink } from '@/lib/links';
+import { platformName } from '@/lib/socials';
 import { loadAdminNames } from '@/lib/queries';
 import { goBack } from '@/lib/navigation';
 import { rpc, supabase } from '@/lib/supabase';
@@ -222,7 +223,7 @@ function CreatorDetails({
         {platforms.map((x) => (
           <Card key={x.id}>
             <ThemedText type="small">
-              {x.platform}: {formatHandle(x.handle)}
+              {platformName(x)}: {formatHandle(x.handle)}
               {x.follower_count !== null ? ` · ${x.follower_count.toLocaleString()} followers` : ''}
             </ThemedText>
           </Card>

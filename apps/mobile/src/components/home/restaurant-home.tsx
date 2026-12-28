@@ -67,7 +67,7 @@ export function RestaurantHome() {
         supabase
           .from('creator_profiles')
           .select('user_id, cuisines, city, weekly_availability, accepting_offers'),
-        supabase.from('creator_platforms').select('creator_id, platform, follower_count'),
+        supabase.from('creator_platforms').select('creator_id, platform, site_name, follower_count'),
         // Creators either side said they wouldn't work with again (migration 0020).
         rpc('my_ignored_users') as Promise<string[] | null>,
         supabase
@@ -87,7 +87,7 @@ export function RestaurantHome() {
     ).filter((c) => !ignoredIds.has(c.user_id));
     const platformRows = unwrap(platforms) as Pick<
       CreatorPlatform,
-      'creator_id' | 'platform' | 'follower_count'
+      'creator_id' | 'platform' | 'site_name' | 'follower_count'
     >[];
     const me = unwrap(restaurant) as Pick<
       RestaurantProfile,

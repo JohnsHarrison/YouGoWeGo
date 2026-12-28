@@ -3,6 +3,7 @@ import { ActivityIndicator } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { DeleteAccount } from '@/components/delete-account';
 import { CreatorProfileForm } from '@/components/creator-profile-form';
 import { Message } from '@/components/message';
 import { hasHours, NoHoursWarning } from '@/components/no-hours-warning';
@@ -74,6 +75,7 @@ function RoleStep() {
       </Card>
       {message ? <Message>{message}</Message> : null}
       <Button label="Sign out" variant="secondary" onPress={() => supabase.auth.signOut()} />
+      <DeleteAccount />
     </Screen>
   );
 }
@@ -152,6 +154,7 @@ function ProfileStep({ role }: { role: UserRole }) {
         onPress={submit}
       />
       <Button label="Sign out" variant="secondary" onPress={() => supabase.auth.signOut()} />
+      <DeleteAccount />
     </Screen>
   );
 }

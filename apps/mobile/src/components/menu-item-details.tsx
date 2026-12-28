@@ -1,12 +1,12 @@
-import { Image } from 'expo-image';
 import { type ReactNode, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { DishPicture } from '@/components/dish-picture';
 import { ThemedText } from '@/components/themed-text';
-import { hardShadow, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Spacing } from '@/constants/theme';
+import { useShadow, useTheme } from '@/hooks/use-theme';
 import { formatMoney } from '@/lib/collab-status';
-import { menuPhotoUrl } from '@/lib/menu-photos';
+import { badgeLabel, sortBadges } from '@/lib/menu';
 import type { CompItemSnapshot } from '@/lib/types';
 
 const PHOTO_SIZE = 96;
@@ -22,6 +22,7 @@ export function MenuItemGrid<T extends CompItemSnapshot>({
   keyOf,
   renderExtra,
   bannerOf,
+  priceTextOf,
 }: {
   items: T[];
   /** For guests, who don't see comp prices. */
@@ -33,6 +34,8 @@ export function MenuItemGrid<T extends CompItemSnapshot>({
   renderExtra?: (item: T) => ReactNode;
   /** A colored strip across the top of a card, e.g. a use-by warning; null for none. */
   bannerOf?: (item: T) => CardBanner | null;
+  /** Replaces the price line, e.g. a range across a dish's variants. */
+  priceTextOf?: (item: T) => string;
 }) {
   return (
     <View style={styles.grid}>
@@ -44,6 +47,7 @@ export function MenuItemGrid<T extends CompItemSnapshot>({
           onPress={onPress ? () => onPress(item) : undefined}
           extra={renderExtra?.(item)}
           banner={bannerOf?.(item) ?? null}
+          priceText={priceTextOf?.(item)}
         />
       ))}
     </View>
@@ -64,6 +68,7 @@ export function MenuItemCard({
   onPress,
   extra,
   banner = null,
+  priceText,
 }: {
   item: CompItemSnapshot;
   hidePrice?: boolean;
@@ -71,8 +76,11 @@ export function MenuItemCard({
   onPress?: () => void;
   extra?: ReactNode;
   banner?: CardBanner | null;
+  /** Shown in place of the item's own price. */
+  priceText?: string;
 }) {
   const theme = useTheme();
+  const shadow = useShadow();
   const [expanded, setExpanded] = useState(false);
   const allergens = item.allergens ?? [];
   // Only long descriptions are cut short; allergy info always shows in full.
@@ -94,7 +102,7 @@ export function MenuItemCard({
           backgroundColor: theme.backgroundElement,
           borderColor: theme.border,
         },
-        onPress && pressed ? null : hardShadow(theme.border),
+        onPress && pressed ? null : shadow(),
       ]}>
       {banner ? (
         <View style={[styles.banner, { backgroundColor: banner.color }]}>
@@ -108,6 +116,12 @@ export function MenuItemCard({
           <ThemedText style={styles.name} numberOfLines={expanded ? undefined : 2}>
             {(item.quantity ?? 1) > 1 ? `${item.quantity} × ` : ''}{item.name.toUpperCase()}
           </ThemedText>
+          {item.variant ? (
+            <ThemedText type="smallBold" style={{ color: theme.accent }}>
+              {item.variant}
+            </ThemedText>
+          ) : null}
+          <DietaryBadges badges={item.badges} />
           {item.ingredients ? (
             <ThemedText
               type="small"
@@ -116,9 +130,9 @@ export function MenuItemCard({
               {item.ingredients}
             </ThemedText>
           ) : null}
-          {!hidePrice && typeof item.retail_value_cents === 'number' ? (
+          {!hidePrice && (priceText || typeof item.retail_value_cents === 'number') ? (
             <ThemedText style={styles.price}>
-              {formatMoney(item.retail_value_cents)}
+              {priceText ?? formatMoney(item.retail_value_cents)}
               {(item.quantity ?? 1) > 1 ? ' each' : ''}
             </ThemedText>
           ) : null}
@@ -137,21 +151,61 @@ export function MenuItemCard({
           ) : null}
           {extra}
         </View>
-        {item.photo_path ? (
-          <Image
-            source={{ uri: menuPhotoUrl(item.photo_path) }}
-            style={styles.photo}
-            contentFit="cover"
-            transition={150}
-            accessibilityLabel={`Photo of ${item.name}`}
-          />
-        ) : null}
+        <DishPicture
+          name={item.name}
+          photoPath={item.photo_path}
+          width={PHOTO_SIZE}
+          height={PHOTO_SIZE * 1.5}
+          borderRadius={Spacing.two}
+        />
       </View>
     </Pressable>
   );
 }
 
+/** A dish's dietary badges (GF, V, VG…) as small pills; nothing if it has none. */
+export function DietaryBadges({ badges }: { badges: readonly string[] | null | undefined }) {
+  const theme = useTheme();
+  const codes = sortBadges(badges);
+  if (codes.length === 0) return null;
+  return (
+    <View
+      style={styles.badges}
+      accessible
+      accessibilityLabel={codes.map(badgeLabel).join(', ')}>
+      {codes.map((code) => (
+        <View
+          key={code}
+          style={[
+            styles.badge,
+            { backgroundColor: theme.highlight, borderColor: theme.border },
+          ]}>
+          <ThemedText type="small" style={[styles.badgeText, { color: theme.onHighlight }]}>
+            {code}
+          </ThemedText>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  badges: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.one,
+  },
+  badge: {
+    borderWidth: 1.5,
+    borderRadius: Spacing.five,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: 1,
+  },
+  badgeText: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: 800,
+  },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -196,10 +250,5 @@ const styles = StyleSheet.create({
   },
   allergy: {
     fontWeight: 600,
-  },
-  photo: {
-    width: PHOTO_SIZE,
-    height: PHOTO_SIZE * 1.5,
-    borderRadius: Spacing.two,
   },
 });

@@ -7,6 +7,7 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { AvatarInfo } from '@/lib/avatar';
 import type { Compatibility } from '@/lib/compatibility';
+import { platformName } from '@/lib/socials';
 import type { CreatorPlatform, Pair } from '@/lib/types';
 
 /** One creator as the restaurant sees them: how well they fit, audience and trust score. */
@@ -14,7 +15,7 @@ export type CreatorMatch = {
   creatorId: string;
   city: string | null;
   fit: Compatibility;
-  platforms: Pick<CreatorPlatform, 'creator_id' | 'platform' | 'follower_count'>[];
+  platforms: Pick<CreatorPlatform, 'creator_id' | 'platform' | 'site_name' | 'follower_count'>[];
   followers: number;
   score: number | null;
   pair: Pair | null;
@@ -56,7 +57,7 @@ export function CreatorStats({
         {platforms.some((p) => p.follower_count)
           ? ` (${platforms
               .filter((p) => p.follower_count)
-              .map((p) => `${p.platform} ${p.follower_count!.toLocaleString('en-US')}`)
+              .map((p) => `${platformName(p)} ${p.follower_count!.toLocaleString('en-US')}`)
               .join(' · ')})`
           : ''}
       </ThemedText>

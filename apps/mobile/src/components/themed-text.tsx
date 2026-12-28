@@ -1,7 +1,7 @@
 import { Platform, StyleSheet, Text, type TextProps } from 'react-native';
 
 import { DisplayFont, Fonts, ThemeColor } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useDisplayFont, useTheme } from '@/hooks/use-theme';
 
 export type ThemedTextProps = TextProps & {
   type?: 'default' | 'title' | 'small' | 'smallBold' | 'subtitle' | 'link' | 'linkPrimary' | 'code';
@@ -11,6 +11,7 @@ export type ThemedTextProps = TextProps & {
 export function ThemedText({ style, type = 'default', themeColor, ...rest }: ThemedTextProps) {
   const theme = useTheme();
   const display = type === 'title' || type === 'subtitle';
+  const displayFont = useDisplayFont();
 
   return (
     <Text
@@ -25,7 +26,12 @@ export function ThemedText({ style, type = 'default', themeColor, ...rest }: The
         type === 'linkPrimary' && [styles.linkPrimary, { color: theme.accent }],
         type === 'code' && styles.code,
         // Memphis titles: a hard, unblurred shadow offset down-right.
-        display && { textShadowColor: theme.titleShadow },
+        // The font comes from the palette: plain palettes (Basic) use the system font, bold.
+        display && {
+          textShadowColor: theme.titleShadow,
+          fontFamily: displayFont,
+          fontWeight: displayFont === DisplayFont ? 'normal' : 700,
+        },
         style,
       ]}
       {...rest}

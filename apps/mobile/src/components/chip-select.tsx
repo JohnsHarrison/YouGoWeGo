@@ -1,8 +1,8 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { hardShadow, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Spacing } from '@/constants/theme';
+import { useShadow, useTheme } from '@/hooks/use-theme';
 
 type ChipSelectProps = {
   label?: string;
@@ -14,6 +14,7 @@ type ChipSelectProps = {
 /** Multi-select as a row of toggleable chips. Chips that are on turn yellow and lift. */
 export function ChipSelect({ label, options, selected, onChange }: ChipSelectProps) {
   const theme = useTheme();
+  const shadow = useShadow();
 
   function toggle(option: string) {
     onChange(
@@ -39,7 +40,7 @@ export function ChipSelect({ label, options, selected, onChange }: ChipSelectPro
                   backgroundColor: on ? theme.highlight : theme.backgroundElement,
                   borderColor: theme.border,
                 },
-                on && hardShadow(theme.border, 2),
+                on && shadow(2),
               ]}>
               <ThemedText
                 type={on ? 'smallBold' : 'small'}

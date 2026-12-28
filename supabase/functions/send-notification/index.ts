@@ -43,6 +43,7 @@ const MESSAGES: Record<string, { subject: string; body: string }> = {
   deadline_extended: { subject: 'Deadline extended', body: 'The restaurant gave you more time to deliver the video.' },
   visit_confirm_missed: { subject: 'Missed deadline: confirm the visit', body: "You didn't confirm the creator's visit within 3 days, so it counts as a missed deadline on your rating. Open the app to confirm it now." },
   video_auto_approved: { subject: 'Video approved automatically', body: "The video wasn't reviewed within 7 days, so it was approved automatically and counts as a missed deadline on your rating. You can download it in the app." },
+  video_showcased: { subject: 'Your video is in a Showcase', body: 'A restaurant featured your video in its Showcase. Open the app to choose whether you are credited on it.' },
   collab_expired: { subject: 'A collab was closed as overdue', body: 'The video was not delivered by the deadline, so the collab was closed.' },
 };
 

@@ -13,11 +13,14 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { unwrap, useLoad } from '@/hooks/use-load';
 import { useTheme } from '@/hooks/use-theme';
-import { formatMoney, todayIso } from '@/lib/collab-status';
+import { todayIso } from '@/lib/collab-status';
 import {
   allTags,
   filterAndSort,
-  describeProfit,
+  describeCost,
+  describePrice,
+  MENU_ITEM_SELECT,
+  variantsOf,
   MENU_SORTS,
   type MenuSort,
   USE_BY_FILTERS,
@@ -39,7 +42,7 @@ export default function MenuScreen() {
   const { state } = useLoad(async () => {
     const result = await supabase
       .from('menu_items')
-      .select('*')
+      .select(MENU_ITEM_SELECT)
       .eq('restaurant_id', userId)
       .order('name');
     return unwrap(result) as MenuItem[];
@@ -116,6 +119,7 @@ function MenuList({ items }: { items: MenuItem[] }) {
           // The grid shows comp list items; a dish's price is its retail value.
           items={shown.map((item) => ({ ...item, retail_value_cents: item.price_cents }))}
           keyOf={(item) => item.id}
+          priceTextOf={describePrice}
           onPress={(item) => router.push({ pathname: '/menu-item/[id]', params: { id: item.id } })}
           // Expired, within 3 days and within 7 days get a colored strip across the top.
           bannerOf={(item) => {
@@ -125,16 +129,21 @@ function MenuList({ items }: { items: MenuItem[] }) {
           }}
           renderExtra={(item) => {
             const label = item.use_by ? describeUseBy(item.use_by, today) : null;
-            const profit =
-              item.cost_cents === null ? null : describeProfit(item.price_cents, item.cost_cents);
+            const profit = describeCost(item);
+            const variants = variantsOf(item);
             return (
               <View style={styles.extra}>
+                {variants.length ? (
+                  <ThemedText type="small" style={styles.onCamera}>
+                    {variants.length} variants: {variants.map((v) => v.label).join(', ')}
+                  </ThemedText>
+                ) : null}
                 {profit ? (
                   <ThemedText
                     type="small"
                     themeColor={profit.losing ? undefined : 'textSecondary'}
                     style={profit.losing ? { color: theme.danger } : undefined}>
-                    Cost {formatMoney(item.cost_cents!)} · {profit.text}
+                    {profit.text}
                   </ThemedText>
                 ) : (
                   <ThemedText type="small" themeColor="textSecondary">

@@ -2,18 +2,25 @@ import { type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { DisplayFont, Memphis, Spacing } from '@/constants/theme';
+import { DisplayFont, Spacing } from '@/constants/theme';
+import { useDecor, useDisplayFont } from '@/hooks/use-theme';
 
-/** Underline colors, picked from the title so each section keeps its color. */
-const UNDERLINES = [Memphis.pink, Memphis.teal, Memphis.yellow, Memphis.violet, Memphis.orange];
 
 /** A titled group of content on a screen. */
 export function Section({ title, children }: { title: string; children?: ReactNode }) {
-  const underline = UNDERLINES[[...title].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % UNDERLINES.length];
+  // Underline colors come from the palette, picked from the title so each section keeps its color.
+  const decor = useDecor();
+  const displayFont = useDisplayFont();
+  const underline = decor[[...title].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 5];
   return (
     <View style={styles.section}>
       <View style={styles.heading}>
-        <ThemedText style={styles.title} accessibilityRole="header">
+        <ThemedText
+          style={[
+            styles.title,
+            { fontFamily: displayFont, fontWeight: displayFont === DisplayFont ? 'normal' : 700 },
+          ]}
+          accessibilityRole="header">
           {title.toUpperCase()}
         </ThemedText>
         <View style={[styles.underline, { backgroundColor: underline }]} />

@@ -11,13 +11,15 @@ import {
   type DayIndex,
   formatTime,
   isAllDay,
+  isEmptyRange,
   TIME_OPTIONS,
   type WeeklyAvailability,
 } from '@/lib/availability';
 
 /**
  * Pick the days of the week you're free (round toggles, S M T W T F S), then for each
- * picked day choose "All day" or a from/to time range.
+ * picked day choose "All day" or a from/to time range. An end time earlier than the start
+ * runs past midnight into the next day (open 9:00 AM until 1:00 AM).
  */
 export function WeeklyAvailabilityPicker({
   value,
@@ -71,7 +73,8 @@ export function WeeklyAvailabilityPicker({
         const d = value[`${day.index}`]!;
         const allDay = isAllDay(d);
         const range = allDay ? DEFAULT_RANGE : d;
-        const invalid = !allDay && d.end <= d.start;
+        const invalid = isEmptyRange(d);
+        const overnight = !allDay && d.end < d.start;
         return (
           <View
             key={day.index}
@@ -107,13 +110,18 @@ export function WeeklyAvailabilityPicker({
                   label={`${day.name} until`}
                   value={range.end}
                   options={TIME_OPTIONS.slice(1)}
+                  nextDay={(time) => time < range.start}
                   onChange={(end) => setDay(day.index, { start: range.start, end })}
                 />
               </View>
             ) : null}
             {invalid ? (
               <ThemedText type="small" style={{ color: theme.danger }}>
-                The end time must be after the start time.
+                The end time can&apos;t be the same as the start time. Use All day for 24 hours.
+              </ThemedText>
+            ) : overnight ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                Runs past midnight: ends at {formatTime(d.end)} the next day.
               </ThemedText>
             ) : null}
           </View>
@@ -123,16 +131,21 @@ export function WeeklyAvailabilityPicker({
   );
 }
 
-/** A button showing a time; tapping it opens a list of half-hour times to pick from. */
+/**
+ * A button showing a time; tapping it opens a list of half-hour times to pick from.
+ * nextDay marks the times that fall after midnight, shown with "(next day)".
+ */
 function TimeSelect({
   label,
   value,
   options,
+  nextDay,
   onChange,
 }: {
   label: string;
   value: string;
   options: string[];
+  nextDay?: (time: string) => boolean;
   onChange: (time: string) => void;
 }) {
   const theme = useTheme();
@@ -143,9 +156,12 @@ function TimeSelect({
       <Pressable
         onPress={() => setOpen(true)}
         accessibilityRole="button"
-        accessibilityLabel={`${label}: ${formatTime(value)}. Change`}
+        accessibilityLabel={`${label}: ${formatTime(value)}${nextDay?.(value) ? ' the next day' : ''}. Change`}
         style={[styles.timeButton, { backgroundColor: theme.backgroundSelected }]}>
-        <ThemedText type="small">{formatTime(value)} ▾</ThemedText>
+        <ThemedText type="small">
+          {formatTime(value)}
+          {nextDay?.(value) ? ' (next day)' : ''} ▾
+        </ThemedText>
       </Pressable>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setOpen(false)} accessibilityLabel="Close">
@@ -169,7 +185,7 @@ function TimeSelect({
                     style={[styles.option, on && { backgroundColor: theme.accentSoft }]}>
                     <ThemedText type={on ? 'smallBold' : 'small'}>
                       {formatTime(time)}
-                      {time === '24:00' ? ' (midnight)' : ''}
+                      {time === '24:00' ? ' (midnight)' : nextDay?.(time) ? ' (next day)' : ''}
                     </ThemedText>
                   </Pressable>
                 );

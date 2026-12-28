@@ -3,7 +3,10 @@
 /** 0 = Sunday ... 6 = Saturday. */
 export type DayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
-/** All day, or from start to end ("HH:MM", 24-hour; "24:00" = midnight). */
+/**
+ * All day, or from start to end ("HH:MM", 24-hour; "24:00" = midnight). An end earlier
+ * than the start runs past midnight: 09:00 to 01:00 closes at 1 AM the next morning.
+ */
 export type DayAvailability = { all_day: true } | { start: string; end: string };
 
 /** Only the days the creator is free appear. Keys are DayIndex as strings. */
@@ -40,12 +43,28 @@ export function isAllDay(day: DayAvailability): day is { all_day: true } {
   return 'all_day' in day && day.all_day;
 }
 
-/** The first problem found, or null if every range ends after it starts. */
+/** Does this range end after midnight (an end time earlier than its start)? */
+export function isOvernight(day: DayAvailability) {
+  return !isAllDay(day) && day.end < day.start;
+}
+
+/** "9:00 AM – 1:00 AM (next day)". */
+export function formatRange(day: { start: string; end: string }) {
+  const end = `${formatTime(day.end)}${day.end < day.start ? ' (next day)' : ''}`;
+  return `${formatTime(day.start)} – ${end}`;
+}
+
+/** Same start and end isn't a range: either a mistake or meant to be "All day". */
+export function isEmptyRange(day: DayAvailability) {
+  return !isAllDay(day) && day.end === day.start;
+}
+
+/** The first problem found, or null if every range is valid. */
 export function availabilityError(value: WeeklyAvailability) {
   for (const day of DAYS) {
     const d = value[`${day.index}`];
-    if (d && !isAllDay(d) && d.end <= d.start) {
-      return `${day.name}: the end time must be after the start time.`;
+    if (d && isEmptyRange(d)) {
+      return `${day.name}: the end time can't be the same as the start time.`;
     }
   }
   return null;
@@ -57,7 +76,7 @@ export function describeAvailability(value: WeeklyAvailability | null | undefine
     const d = value?.[`${day.index}`];
     if (!d) return [];
     return [
-      `${day.short}: ${isAllDay(d) ? 'All day' : `${formatTime(d.start)} – ${formatTime(d.end)}`}`,
+      `${day.short}: ${isAllDay(d) ? 'All day' : formatRange(d)}`,
     ];
   });
 }
@@ -65,8 +84,30 @@ export function describeAvailability(value: WeeklyAvailability | null | undefine
 // Restaurants' hours of operation use the same shape (restaurant_profiles.hours, migration
 // 0022): the days listed are the days it's open.
 
-function range(day: DayAvailability) {
-  return isAllDay(day) ? { start: '00:00', end: '24:00' } : day;
+function minutes(time: string) {
+  const [h, m] = time.split(':').map(Number);
+  return h * 60 + m;
+}
+
+/**
+ * Each weekday's covered minutes [from, to) on that calendar day, counting the part of an
+ * overnight range that spills past midnight into the next day (Saturday wraps to Sunday).
+ */
+function dailySpans(value: WeeklyAvailability) {
+  const spans: [number, number][][] = DAYS.map(() => []);
+  for (const day of DAYS) {
+    const d = value[`${day.index}`];
+    if (!d) continue;
+    if (isAllDay(d)) {
+      spans[day.index].push([0, 24 * 60]);
+    } else if (isOvernight(d)) {
+      spans[day.index].push([minutes(d.start), 24 * 60]);
+      spans[(day.index + 1) % 7].push([0, minutes(d.end)]);
+    } else {
+      spans[day.index].push([minutes(d.start), minutes(d.end)]);
+    }
+  }
+  return spans;
 }
 
 /** Is the restaurant open on this YYYY-MM-DD date? Restaurants with no hours set: yes. */
@@ -87,12 +128,11 @@ export function hoursOverlap(
 ) {
   if (!hours || !availability) return null;
   if (Object.keys(hours).length === 0 || Object.keys(availability).length === 0) return null;
-  return DAYS.filter((day) => {
-    const open = hours[`${day.index}`];
-    const free = availability[`${day.index}`];
-    if (!open || !free) return false;
-    const a = range(open);
-    const b = range(free);
-    return (a.start > b.start ? a.start : b.start) < (a.end < b.end ? a.end : b.end);
-  });
+  const open = dailySpans(hours);
+  const free = dailySpans(availability);
+  return DAYS.filter((day) =>
+    open[day.index].some(([a1, a2]) =>
+      free[day.index].some(([b1, b2]) => Math.max(a1, b1) < Math.min(a2, b2)),
+    ),
+  );
 }

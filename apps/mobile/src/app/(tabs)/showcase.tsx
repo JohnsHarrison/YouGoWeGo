@@ -56,14 +56,13 @@ export default function ShowcaseScreen() {
     ]);
     const rows = unwrap(items) as Row[];
     const creatorIds = [...new Set(rows.map((r) => r.collabs.creator_id))];
-    const [names, creatorAvatars, platforms, creatorProfiles] = await Promise.all([
+    const [names, creatorAvatars, platforms] = await Promise.all([
       loadNames(creatorIds),
       loadAvatars(creatorIds),
       supabase
         .from('creator_platforms')
         .select('creator_id, platform, handle, follower_count')
         .in('creator_id', creatorIds),
-      supabase.from('creator_profiles').select('user_id, show_credit').in('user_id', creatorIds),
     ]);
     // Each creator's credit: name, photo and handles (biggest audience first).
     const platformRows = (unwrap(platforms) ?? []) as {
@@ -72,12 +71,7 @@ export default function ShowcaseScreen() {
       handle: string;
       follower_count: number | null;
     }[];
-    const hidden = new Set(
-      ((unwrap(creatorProfiles) ?? []) as { user_id: string; show_credit: boolean }[])
-        .filter((c) => c.show_credit === false)
-        .map((c) => c.user_id),
-    );
-    const credits: Record<string, Credit & { shownToGuests: boolean }> = {};
+    const credits: Record<string, Credit> = {};
     for (const id of creatorIds) {
       credits[id] = {
         name: names[id] ?? 'Creator',
@@ -85,7 +79,6 @@ export default function ShowcaseScreen() {
         platforms: platformRows
           .filter((p) => p.creator_id === id)
           .sort((a, b) => (b.follower_count ?? 0) - (a.follower_count ?? 0)),
-        shownToGuests: !hidden.has(id),
       };
     }
 
@@ -129,7 +122,7 @@ function ShowcaseProfile({
 }: {
   rows: Row[];
   names: Record<string, string>;
-  credits: Record<string, Credit & { shownToGuests: boolean }>;
+  credits: Record<string, Credit>;
   urls: Record<string, string>;
   restaurant: Restaurant | null;
   avatar: AvatarInfo | undefined;
@@ -211,7 +204,7 @@ function VideoDetails({
   row: Row;
   url: string | null;
   creatorName: string;
-  credit: (Credit & { shownToGuests: boolean }) | null;
+  credit: Credit | null;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -290,9 +283,11 @@ function VideoDetails({
             {credit ? (
               <>
                 <CreatorCredit credit={credit} />
-                {!credit.shownToGuests ? (
+                {row.credit_creator !== true ? (
                   <ThemedText type="small" themeColor="textSecondary">
-                    {creatorName} turned off credits, so guests don&apos;t see this.
+                    {row.credit_creator === false
+                      ? `${creatorName} chose not to be credited on this video, so guests don't see this.`
+                      : `${creatorName} hasn't chosen yet whether to be credited, so guests don't see this until they say yes.`}
                   </ThemedText>
                 ) : null}
               </>

@@ -20,7 +20,12 @@ import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
 import { useTheme } from '@/hooks/use-theme';
 import { type Budget, budgetAfter, loadBudget, OVER_BUDGET_HINT } from '@/lib/budget';
 import { addDays, formatDate, formatMoney, todayIso } from '@/lib/collab-status';
-import { COMP_LIST_SELECT, type CompListWithCosts, compListTotals } from '@/lib/comp-lists';
+import {
+  COMP_LIST_SELECT,
+  type CompListWithCosts,
+  compListTotals,
+  snapshotOf,
+} from '@/lib/comp-lists';
 import { loadNames } from '@/lib/queries';
 import { rpc, RpcError, supabase } from '@/lib/supabase';
 import type { ContentTerms, Pair } from '@/lib/types';
@@ -193,7 +198,9 @@ function OfferForm({
         {menu && totals ? (
           <>
             <MenuItemGrid
-              items={[...(menu.comp_menu_items ?? [])].sort((a, b) => a.position - b.position)}
+              items={[...(menu.comp_menu_items ?? [])]
+                .sort((a, b) => a.position - b.position)
+                .map(snapshotOf)}
             />
             <ThemedText type="smallBold">Menu value: {formatMoney(totals.retail)}</ThemedText>
             <Card>

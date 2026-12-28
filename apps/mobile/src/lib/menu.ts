@@ -1,10 +1,34 @@
 // The restaurant's menu (0031–0034): tags, use-by dates, costs, on-camera, sorting and filtering.
 
 import { formatDate, formatMoney, todayIso } from '@/lib/collab-status';
-import type { MenuItem } from '@/lib/types';
+import type { MenuItem, MenuItemVariant } from '@/lib/types';
 
 /** Same limit as the database (0032). */
 export const MAX_MENU_TAGS = 30;
+
+/** Dietary badges a dish can show (0038). Public, like allergens. Same codes as the database. */
+export const DIETARY_BADGES = [
+  { code: 'GF', label: 'Gluten free' },
+  { code: 'GFO', label: 'Gluten free option' },
+  { code: 'V', label: 'Vegetarian' },
+  { code: 'VO', label: 'Vegetarian option' },
+  { code: 'VG', label: 'Vegan' },
+] as const;
+
+export type DietaryBadge = (typeof DIETARY_BADGES)[number]['code'];
+
+/** "GF - Gluten free", as the chips read. */
+export const badgeChip = (b: (typeof DIETARY_BADGES)[number]) => `${b.code} - ${b.label}`;
+
+/** A badge's full name, for screen readers and tooltips; the code itself if unknown. */
+export function badgeLabel(code: string) {
+  return DIETARY_BADGES.find((b) => b.code === code)?.label ?? code;
+}
+
+/** Badges in the standard order (GF, GFO, V, VO, VG), dropping unknown codes. */
+export function sortBadges(codes: readonly string[] | null | undefined): DietaryBadge[] {
+  return DIETARY_BADGES.map((b) => b.code).filter((c) => codes?.includes(c));
+}
 
 /** Tap-to-add ideas for menu tags. */
 export const SUGGESTED_MENU_TAGS = [
@@ -89,6 +113,73 @@ export function describeProfit(priceCents: number, costCents: number) {
   return { text: parts.join(' · '), losing: false };
 }
 
+/**
+ * Loads a dish with its variants. The hint names the foreign key: comp_menu_items also links
+ * dishes and variants, which would make a plain `menu_item_variants(*)` ambiguous.
+ */
+export const MENU_ITEM_SELECT = '*, menu_item_variants!menu_item_variants_menu_item_id_fkey(*)';
+
+/** Most variants a dish can have (the app's limit). */
+export const MAX_VARIANTS = 12;
+
+/** A dish's variants in order; empty for a dish without variants. */
+export function variantsOf(dish: MenuItem): MenuItemVariant[] {
+  return [...(dish.menu_item_variants ?? [])].sort(
+    (a, b) => a.position - b.position || a.label.localeCompare(b.label),
+  );
+}
+
+/** What a dish can be ordered as: each variant, or the dish itself when it has none. */
+function priceOptions(dish: MenuItem): { price_cents: number; cost_cents: number | null }[] {
+  const variants = variantsOf(dish);
+  return variants.length ? variants : [dish];
+}
+
+/** "$4.00", or "$4.00 – $6.00" when the amounts differ. */
+export function formatMoneyRange(amounts: number[]) {
+  const min = Math.min(...amounts);
+  const max = Math.max(...amounts);
+  return min === max ? formatMoney(min) : `${formatMoney(min)} – ${formatMoney(max)}`;
+}
+
+const percentRange = (values: number[]) => {
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  return min === max ? `${min}%` : `${min}–${max}%`;
+};
+
+/** The dish's menu price, as a range across its variants. */
+export function describePrice(dish: MenuItem) {
+  return formatMoneyRange(priceOptions(dish).map((o) => o.price_cents));
+}
+
+/**
+ * Cost to make, profit, margin and markup for the Menu: one set of numbers for a dish, or
+ * ranges across its variants. Null when no cost is entered anywhere.
+ */
+export function describeCost(dish: MenuItem): { text: string; losing: boolean } | null {
+  const options = priceOptions(dish);
+  const costed = options.filter((o) => o.cost_cents !== null);
+  if (costed.length === 0) return null;
+  if (options.length === 1) {
+    const profit = describeProfit(options[0].price_cents, options[0].cost_cents!);
+    return { text: `Cost ${formatMoney(options[0].cost_cents!)} · ${profit.text}`, losing: profit.losing };
+  }
+  const margins = costed.map((o) => margin(o.price_cents, o.cost_cents!));
+  const losing = margins.filter((m) => m.cents < 0).length;
+  const markups = margins.flatMap((m) => (m.markupPercent === null ? [] : [m.markupPercent]));
+  const parts = [
+    `Cost ${formatMoneyRange(costed.map((o) => o.cost_cents!))}`,
+    `Profit ${formatMoneyRange(margins.map((m) => m.cents))}`,
+    `Margin ${percentRange(margins.map((m) => m.percent))}`,
+  ];
+  if (markups.length) parts.push(`Markup ${percentRange(markups)}`);
+  const missing = options.length - costed.length;
+  if (missing) parts.push(`${missing} without a cost`);
+  if (losing) parts.push(`${losing === 1 ? '1 variant loses' : `${losing} variants lose`} money`);
+  return { text: parts.join(' · '), losing: losing > 0 };
+}
+
 /** Every tag used on the menu, A to Z. */
 export function allTags(items: MenuItem[]) {
   const byKey = new Map<string, string>();
@@ -110,11 +201,25 @@ function compareMissingLast<V>(a: V | null, b: V | null, compare: (x: V, y: V) =
   return compare(a, b);
 }
 
-/** Margin as a share of price, for sorting; null without a cost. (Markup sorts the same.) */
+/**
+ * Best margin as a share of price, for sorting; null without a cost. With variants, the
+ * best-margin variant. (Markup sorts the same.)
+ */
 function marginShare(item: MenuItem) {
-  if (item.cost_cents === null || item.price_cents <= 0) return null;
-  return (item.price_cents - item.cost_cents) / item.price_cents;
+  const shares = priceOptions(item)
+    .filter((o) => o.cost_cents !== null && o.price_cents > 0)
+    .map((o) => (o.price_cents - o.cost_cents!) / o.price_cents);
+  return shares.length ? Math.max(...shares) : null;
 }
+
+/** Lowest cost to make across the dish's variants (or the dish), for sorting. */
+function lowestCost(item: MenuItem) {
+  const costs = priceOptions(item).flatMap((o) => (o.cost_cents === null ? [] : [o.cost_cents]));
+  return costs.length ? Math.min(...costs) : null;
+}
+
+const highestPrice = (item: MenuItem) => Math.max(...priceOptions(item).map((o) => o.price_cents));
+const lowestPrice = (item: MenuItem) => Math.min(...priceOptions(item).map((o) => o.price_cents));
 
 /**
  * Applies the filters, then the sort. An item must have every selected tag. "Within N
@@ -144,11 +249,11 @@ export function filterAndSort(
   return filtered.sort((a, b) => {
     switch (sort) {
       case 'Price: low to high':
-        return a.price_cents - b.price_cents || byName(a, b);
+        return lowestPrice(a) - lowestPrice(b) || byName(a, b);
       case 'Price: high to low':
-        return b.price_cents - a.price_cents || byName(a, b);
+        return highestPrice(b) - highestPrice(a) || byName(a, b);
       case 'Cost: low to high':
-        return compareMissingLast(a.cost_cents, b.cost_cents, (x, y) => x - y) || byName(a, b);
+        return compareMissingLast(lowestCost(a), lowestCost(b), (x, y) => x - y) || byName(a, b);
       case 'Margin: high to low':
         return (
           compareMissingLast(marginShare(a), marginShare(b), (x, y) => y - x) || byName(a, b)

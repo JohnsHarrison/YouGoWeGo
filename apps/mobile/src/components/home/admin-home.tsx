@@ -39,6 +39,7 @@ export function AdminHome() {
         .from('profiles')
         .select('id, role, approval_status, display_name, review_note, submitted_at, reviewed_at')
         .in('role', ['creator', 'restaurant'])
+        .is('deleted_at', null)
         .order('submitted_at', { ascending: true }),
       loadCollabs(100),
       supabase

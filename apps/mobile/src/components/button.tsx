@@ -1,8 +1,8 @@
 import { Pressable, StyleSheet, type PressableProps } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { hardShadow, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Spacing } from '@/constants/theme';
+import { useShadow, useTheme } from '@/hooks/use-theme';
 
 type ButtonProps = Omit<PressableProps, 'style' | 'children'> & {
   label: string;
@@ -12,6 +12,7 @@ type ButtonProps = Omit<PressableProps, 'style' | 'children'> & {
 /** A chunky Memphis button: ink outline and a hard shadow it "presses into" when tapped. */
 export function Button({ label, variant = 'primary', disabled, ...rest }: ButtonProps) {
   const theme = useTheme();
+  const shadow = useShadow();
   const isPrimary = variant === 'primary';
 
   return (
@@ -24,7 +25,7 @@ export function Button({ label, variant = 'primary', disabled, ...rest }: Button
           backgroundColor: isPrimary ? theme.primary : theme.backgroundElement,
           borderColor: theme.border,
         },
-        pressed && !disabled ? styles.pressed : hardShadow(theme.border, disabled ? 2 : 4),
+        pressed && !disabled ? styles.pressed : shadow(disabled ? 2 : 4),
         disabled && styles.disabled,
       ]}
       {...rest}>

@@ -2,17 +2,18 @@ import { Bungee_400Regular, useFonts } from '@expo-google-fonts/bungee';
 import { DarkTheme, DefaultTheme, type Href, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 
-import { Colors, DisplayFont } from '@/constants/theme';
+import { DisplayFont, type ThemeColors } from '@/constants/theme';
+import { useColorMode } from '@/hooks/use-theme';
 import { AuthProvider, useAuth } from '@/providers/auth-provider';
+import { PaletteProvider, usePalette } from '@/providers/palette-provider';
 
 SplashScreen.preventAutoHideAsync();
 
-/** Stack headers and screen backgrounds in the Memphis colors (constants/theme.ts). */
-function navigationTheme(scheme: 'light' | 'dark') {
+/** Stack headers and screen backgrounds in the current palette's colors (constants/theme.ts). */
+function navigationTheme(scheme: 'light' | 'dark', c: ThemeColors, plain: boolean) {
   const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
-  const c = Colors[scheme];
   return {
     ...base,
     colors: {
@@ -25,18 +26,31 @@ function navigationTheme(scheme: 'light' | 'dark') {
     },
     fonts: {
       ...base.fonts,
-      heavy: { fontFamily: DisplayFont, fontWeight: '400' as const },
+      // Plain palettes (Basic) keep the default header font.
+      ...(plain ? {} : { heavy: { fontFamily: DisplayFont, fontWeight: '400' as const } }),
     },
   };
 }
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
+  return (
+    <PaletteProvider>
+      <ThemedRoot />
+    </PaletteProvider>
+  );
+}
+
+function ThemedRoot() {
+  const scheme = useColorMode();
+  const { palette, ready } = usePalette();
   // The display font; if it fails to load, titles fall back to the system font.
   const [fontsLoaded, fontError] = useFonts({ Bungee_400Regular });
-  if (!fontsLoaded && !fontError) return null;
+  // Keep the splash up until the font and the saved palette are ready, so nothing flashes.
+  if ((!fontsLoaded && !fontError) || !ready) return null;
   return (
-    <ThemeProvider value={navigationTheme(colorScheme === 'dark' ? 'dark' : 'light')}>
+    <ThemeProvider value={navigationTheme(scheme, palette[scheme], !!palette.plain)}>
+      {/* Light text on dark palettes (Outrun is dark even when the phone is in light mode). */}
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <AuthProvider>
         <RootStack />
       </AuthProvider>

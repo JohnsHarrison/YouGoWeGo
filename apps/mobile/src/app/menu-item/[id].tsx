@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Switch, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { ChipSelect } from '@/components/chip-select';
@@ -18,19 +18,67 @@ import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
 import { useTheme } from '@/hooks/use-theme';
 import { todayIso } from '@/lib/collab-status';
 import {
+  badgeChip,
+  DIETARY_BADGES,
   describeProfit,
   describeUseBy,
   MAX_MENU_TAGS,
+  MAX_VARIANTS,
+  MENU_ITEM_SELECT,
   ON_CAMERA_TIP,
+  sortBadges,
   SUGGESTED_MENU_TAGS,
   urgencyColors,
+  variantsOf,
 } from '@/lib/menu';
 import { ALLERGENS, menuPhotoUrl, pickMenuPhoto, uploadMenuPhoto } from '@/lib/menu-photos';
 import { goBack } from '@/lib/navigation';
 import { cleanTags } from '@/lib/showcase';
 import { supabase } from '@/lib/supabase';
-import type { MenuItem } from '@/lib/types';
+import type { MenuItem, MenuItemVariant } from '@/lib/types';
 import { useAuth } from '@/providers/auth-provider';
+
+/** A variant on the form. `id` is set once it's saved. */
+type VariantDraft = {
+  key: string;
+  id?: string;
+  label: string;
+  price: number | null;
+  cost: number | null;
+};
+
+let nextVariantKey = 0;
+const newVariantKey = () => `variant-${nextVariantKey++}`;
+
+const VARIANT_PLACEHOLDERS = ['Small', 'Medium', 'Large', 'Extra large'];
+
+/**
+ * Brings the dish's saved variants in line with the form: deletes removed ones, updates the
+ * rest and adds new ones, in the form's order. Comp list lines that used a deleted variant
+ * keep their saved copy and must have a variant picked before the list is sent again.
+ */
+async function saveVariants(dishId: string, before: MenuItemVariant[], drafts: VariantDraft[]) {
+  const kept = new Set(drafts.flatMap((d) => (d.id ? [d.id] : [])));
+  const removed = before.filter((v) => !kept.has(v.id)).map((v) => v.id);
+  if (removed.length) {
+    unwrap(await supabase.from('menu_item_variants').delete().in('id', removed));
+  }
+  const row = (d: VariantDraft, position: number) => ({
+    label: d.label,
+    price_cents: d.price!,
+    cost_cents: d.cost,
+    position,
+  });
+  for (const [position, d] of drafts.entries()) {
+    if (d.id) {
+      unwrap(await supabase.from('menu_item_variants').update(row(d, position)).eq('id', d.id));
+    }
+  }
+  const added = drafts.flatMap((d, position) =>
+    d.id ? [] : [{ ...row(d, position), menu_item_id: dishId }],
+  );
+  if (added.length) unwrap(await supabase.from('menu_item_variants').insert(added));
+}
 
 /** Add (id = "new") or edit one dish on the restaurant's menu. */
 export default function MenuItemScreen() {
@@ -46,7 +94,7 @@ export default function MenuItemScreen() {
         ? Promise.resolve(null)
         : supabase
             .from('menu_items')
-            .select('*')
+            .select(MENU_ITEM_SELECT)
             .eq('id', id)
             .single()
             .then((result) => unwrap(result) as MenuItem),
@@ -76,9 +124,47 @@ function ItemForm({ item, tagOptions }: { item: MenuItem | null; tagOptions: str
   const [name, setName] = useState(item?.name ?? '');
   const [cents, setCents] = useState<number | null>(item?.price_cents ?? null);
   const [costCents, setCostCents] = useState<number | null>(item?.cost_cents ?? null);
+  /** Variants being edited; empty for a dish with a single price. */
+  const [variants, setVariants] = useState<VariantDraft[]>(() =>
+    item
+      ? variantsOf(item).map((v) => ({
+          key: v.id,
+          id: v.id,
+          label: v.label,
+          price: v.price_cents,
+          cost: v.cost_cents,
+        }))
+      : [],
+  );
+  const hasVariants = variants.length > 0;
+
+  function updateVariant(key: string, change: Partial<VariantDraft>) {
+    setVariants((current) => current.map((v) => (v.key === key ? { ...v, ...change } : v)));
+  }
+
+  /** The first variant takes the dish's current price and cost; the second starts empty. */
+  function startVariants() {
+    setVariants([
+      { key: newVariantKey(), label: '', price: cents, cost: costCents },
+      { key: newVariantKey(), label: '', price: null, cost: null },
+    ]);
+  }
+
+  /** Removing down to one variant goes back to a single price, using that variant's. */
+  function removeVariant(key: string) {
+    const rest = variants.filter((v) => v.key !== key);
+    if (rest.length === 1) {
+      setCents(rest[0].price);
+      setCostCents(rest[0].cost);
+      setVariants([]);
+    } else {
+      setVariants(rest);
+    }
+  }
   const [ingredients, setIngredients] = useState(item?.ingredients ?? '');
   const [allergens, setAllergens] = useState<string[]>(item?.allergens ?? []);
   const [allergyNotes, setAllergyNotes] = useState(item?.allergy_notes ?? '');
+  const [badges, setBadges] = useState<string[]>(sortBadges(item?.badges));
   /** The saved photo, if any. */
   const [photoPath, setPhotoPath] = useState(item?.photo_path ?? null);
   const [tags, setTags] = useState<string[]>(item?.tags ?? []);
@@ -110,7 +196,20 @@ function ItemForm({ item, tagOptions }: { item: MenuItem | null; tagOptions: str
     try {
       const trimmed = name.trim();
       if (!trimmed) throw new Error('Give the item a name.');
-      if (cents === null) throw new Error(`Enter a price for "${trimmed}".`);
+      const cleaned = variants.map((v) => ({ ...v, label: v.label.trim() }));
+      if (hasVariants) {
+        const seen = new Set<string>();
+        for (const [i, v] of cleaned.entries()) {
+          if (!v.label) throw new Error(`Name variant ${i + 1} of "${trimmed}", e.g. Small or 12 oz.`);
+          if (seen.has(v.label.toLowerCase())) {
+            throw new Error(`"${trimmed}" has two variants called "${v.label}".`);
+          }
+          seen.add(v.label.toLowerCase());
+          if (v.price === null) throw new Error(`Enter a menu price for ${trimmed} (${v.label}).`);
+        }
+      } else if (cents === null) {
+        throw new Error(`Enter a price for "${trimmed}".`);
+      }
       if (!ingredients.trim()) {
         throw new Error(`Add the ingredients or a description for "${trimmed}".`);
       }
@@ -118,23 +217,32 @@ function ItemForm({ item, tagOptions }: { item: MenuItem | null; tagOptions: str
       const path = newPhoto ? await uploadMenuPhoto(restaurantId, newPhoto) : photoPath;
       const fields = {
         name: trimmed,
-        price_cents: cents,
-        cost_cents: costCents,
+        // With variants, the dish keeps the lowest price (for sorting) and no cost of its own.
+        price_cents: hasVariants ? Math.min(...cleaned.map((v) => v.price!)) : cents!,
+        cost_cents: hasVariants ? null : costCents,
         ingredients: ingredients.trim(),
         allergens,
         allergy_notes: allergyNotes.trim() || null,
+        badges: sortBadges(badges),
         photo_path: path,
         tags,
         on_camera: onCamera,
         use_by: useBy,
       };
-      if (item) {
-        unwrap(await supabase.from('menu_items').update(fields).eq('id', item.id));
+      let dishId = item?.id;
+      if (dishId) {
+        unwrap(await supabase.from('menu_items').update(fields).eq('id', dishId));
       } else {
-        unwrap(
-          await supabase.from('menu_items').insert({ ...fields, restaurant_id: restaurantId }),
+        const created = unwrap<{ id: string }>(
+          await supabase
+            .from('menu_items')
+            .insert({ ...fields, restaurant_id: restaurantId })
+            .select('id')
+            .single(),
         );
+        dishId = created.id;
       }
+      await saveVariants(dishId, item ? variantsOf(item) : [], hasVariants ? cleaned : []);
       goBack('/menus');
     } catch (error) {
       setMessage(errorMessage(error));
@@ -157,37 +265,78 @@ function ItemForm({ item, tagOptions }: { item: MenuItem | null; tagOptions: str
 
   return (
     <>
-      <View style={styles.row}>
-        <View style={styles.itemName}>
-          <TextField label="Item" placeholder="Smash burger" value={name} onChangeText={setName} />
-        </View>
-        <View style={styles.itemValue}>
-          <ThemedText type="smallBold">Menu price</ThemedText>
-          <MoneyField
-            accessibilityLabel={`Menu price${name.trim() ? ` of ${name.trim()}` : ''}`}
-            value={cents}
-            onChange={setCents}
-          />
-        </View>
-      </View>
+      {hasVariants ? (
+        <TextField label="Item" placeholder="Iced latte" value={name} onChangeText={setName} />
+      ) : (
+        <>
+          <View style={styles.row}>
+            <View style={styles.itemName}>
+              <TextField label="Item" placeholder="Smash burger" value={name} onChangeText={setName} />
+            </View>
+            <View style={styles.itemValue}>
+              <ThemedText type="smallBold">Menu price</ThemedText>
+              <MoneyField
+                accessibilityLabel={`Menu price${name.trim() ? ` of ${name.trim()}` : ''}`}
+                value={cents}
+                onChange={setCents}
+              />
+            </View>
+          </View>
+
+          <View style={styles.section}>
+            <ThemedText type="smallBold">Cost to make (optional)</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              What one serving costs you in ingredients. Adding it shows your margin and markup. Only you see this.
+            </ThemedText>
+            <View style={styles.row}>
+              <View style={styles.itemValue}>
+                <MoneyField
+                  accessibilityLabel={`Cost to make${name.trim() ? ` ${name.trim()}` : ''}`}
+                  value={costCents}
+                  onChange={setCostCents}
+                />
+              </View>
+              {/* Keeps the field the same width as the menu price above. */}
+              <View style={styles.itemName} />
+            </View>
+            <MarginNote priceCents={cents} costCents={costCents} />
+          </View>
+        </>
+      )}
 
       <View style={styles.section}>
-        <ThemedText type="smallBold">Cost to make (optional)</ThemedText>
+        <ThemedText type="smallBold">Variants{hasVariants ? '' : ' (optional)'}</ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
-          What one serving costs you in ingredients. Adding it shows your margin and markup. Only you see this.
+          {hasVariants
+            ? 'Each variant has its own menu price and cost to make. Offers must name one.'
+            : 'Sell this in more than one version, like sizes or ounces? Add variants, each with its own price and cost.'}
         </ThemedText>
-        <View style={styles.row}>
-          <View style={styles.itemValue}>
-            <MoneyField
-              accessibilityLabel={`Cost to make${name.trim() ? ` ${name.trim()}` : ''}`}
-              value={costCents}
-              onChange={setCostCents}
-            />
-          </View>
-          {/* Keeps the field the same width as the menu price above. */}
-          <View style={styles.itemName} />
-        </View>
-        <MarginNote priceCents={cents} costCents={costCents} />
+        {variants.map((v, i) => (
+          <VariantCard
+            key={v.key}
+            index={i}
+            draft={v}
+            dishName={name.trim()}
+            disabled={busy}
+            onChange={(change) => updateVariant(v.key, change)}
+            onRemove={() => removeVariant(v.key)}
+          />
+        ))}
+        {variants.length < MAX_VARIANTS ? (
+          <Button
+            label={hasVariants ? 'Add another variant' : 'Add variants'}
+            variant="secondary"
+            disabled={busy}
+            onPress={() =>
+              hasVariants
+                ? setVariants((current) => [
+                    ...current,
+                    { key: newVariantKey(), label: '', price: null, cost: null },
+                  ])
+                : startVariants()
+            }
+          />
+        ) : null}
       </View>
       <TextField
         label="Ingredients/description"
@@ -201,6 +350,14 @@ function ItemForm({ item, tagOptions }: { item: MenuItem | null; tagOptions: str
         placeholder="Other allergy notes (optional), e.g. fried in shared oil"
         value={allergyNotes}
         onChangeText={setAllergyNotes}
+      />
+      <ChipSelect
+        label="Dietary badges (shown on the dish)"
+        options={DIETARY_BADGES.map(badgeChip)}
+        selected={DIETARY_BADGES.filter((b) => badges.includes(b.code)).map(badgeChip)}
+        onChange={(chips) =>
+          setBadges(DIETARY_BADGES.filter((b) => chips.includes(badgeChip(b))).map((b) => b.code))
+        }
       />
 
       <TagPicker
@@ -343,6 +500,70 @@ function ItemForm({ item, tagOptions }: { item: MenuItem | null; tagOptions: str
   );
 }
 
+/** One variant: its name, menu price and cost to make, with the margin once both are in. */
+function VariantCard({
+  index,
+  draft,
+  dishName,
+  disabled,
+  onChange,
+  onRemove,
+}: {
+  index: number;
+  draft: VariantDraft;
+  dishName: string;
+  disabled: boolean;
+  onChange: (change: Partial<VariantDraft>) => void;
+  onRemove: () => void;
+}) {
+  const theme = useTheme();
+  const which = `${dishName || 'item'} (${draft.label.trim() || `variant ${index + 1}`})`;
+  return (
+    <View style={[styles.variant, { borderColor: theme.border, backgroundColor: theme.backgroundSelected }]}>
+      <View style={styles.variantTop}>
+        <ThemedText type="smallBold" style={styles.flex}>
+          Variant {index + 1}
+        </ThemedText>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Remove ${which}`}
+          disabled={disabled}
+          onPress={onRemove}>
+          <ThemedText type="small" style={[styles.remove, { color: theme.accent }]}>
+            Remove
+          </ThemedText>
+        </Pressable>
+      </View>
+      <TextField
+        label="Name"
+        placeholder={`${VARIANT_PLACEHOLDERS[index] ?? 'Family size'}, 12 oz, half order…`}
+        value={draft.label}
+        maxLength={40}
+        onChangeText={(label) => onChange({ label })}
+      />
+      <View style={styles.row}>
+        <View style={styles.flex}>
+          <ThemedText type="smallBold">Menu price</ThemedText>
+          <MoneyField
+            accessibilityLabel={`Menu price of ${which}`}
+            value={draft.price}
+            onChange={(price) => onChange({ price })}
+          />
+        </View>
+        <View style={styles.flex}>
+          <ThemedText type="smallBold">Cost to make</ThemedText>
+          <MoneyField
+            accessibilityLabel={`Cost to make ${which}`}
+            value={draft.cost}
+            onChange={(cost) => onChange({ cost })}
+          />
+        </View>
+      </View>
+      <MarginNote priceCents={draft.price} costCents={draft.cost} />
+    </View>
+  );
+}
+
 /**
  * Profit, margin (share of the price) and markup (share of the cost) once both numbers are
  * in; a warning if it costs more than it sells for.
@@ -385,6 +606,20 @@ function UseByStatus({ useBy, today }: { useBy: string; today: string }) {
 }
 
 const styles = StyleSheet.create({
+  variant: {
+    borderWidth: 2,
+    borderRadius: Spacing.two,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
+  variantTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  remove: {
+    fontWeight: 600,
+    paddingVertical: Spacing.one,
+  },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',

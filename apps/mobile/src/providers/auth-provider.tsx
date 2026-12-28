@@ -31,19 +31,29 @@ const AuthContext = createContext<AuthState>({
 async function readProfile(userId: string) {
   const { data } = await supabase
     .from('profiles')
-    .select('id, role, approval_status, display_name, review_note')
+    .select('id, role, approval_status, display_name, review_note, deleted_at')
     .eq('id', userId)
     .maybeSingle();
-  return (data as Profile | null) ?? null;
+  if (!data) return null;
+  const { deleted_at: deletedAt, ...profile } = data as Profile & { deleted_at: string | null };
+  // A device still signed in to an account deleted elsewhere (migration 0042).
+  if (deletedAt) {
+    await supabase.auth.signOut({ scope: 'local' });
+    return 'deleted' as const;
+  }
+  return profile as Profile;
 }
 
 async function fetchProfile(userId: string) {
   const profile = await readProfile(userId);
+  if (profile === 'deleted') return null;
   if (profile) return profile;
   // Signed in but no profile row (e.g. it was deleted in the dashboard). Recreate the
   // caller's own rows so they land in onboarding instead of being locked out.
   const { error } = await supabase.rpc('ensure_my_profile');
-  return error ? null : readProfile(userId);
+  if (error) return null;
+  const created = await readProfile(userId);
+  return created === 'deleted' ? null : created;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {

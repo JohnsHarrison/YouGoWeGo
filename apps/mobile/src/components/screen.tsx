@@ -1,12 +1,13 @@
 import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from 'react';
-import { Keyboard, Platform, ScrollView, StyleSheet, TextInput } from 'react-native';
+import { Keyboard, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MemphisConfetti } from '@/components/memphis-confetti';
+import { PalettePicker } from '@/components/palette-picker';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { usePlain, useTheme } from '@/hooks/use-theme';
 
 type ScrollViewRef = ComponentRef<typeof ScrollView>;
 
@@ -24,6 +25,7 @@ type ScreenProps = {
 export function Screen({ title, subtitle, variant = 'tab', children }: ScreenProps) {
   const insets = useSafeAreaInsets();
   const theme = useTheme();
+  const plain = usePlain();
   const scrollRef = useRef<ScrollViewRef>(null);
   const scrollY = useRef(0);
   const keyboardHeight = useAndroidKeyboardAvoidance(scrollRef, scrollY);
@@ -59,13 +61,15 @@ export function Screen({ title, subtitle, variant = 'tab', children }: ScreenPro
       scrollEventThrottle={16}
       keyboardShouldPersistTaps="handled">
       <ThemedView style={styles.content}>
-        {title || subtitle ? (
+        {/* The title block on the left; the palette dropdown at the top right of every screen. */}
+        <View style={styles.topRow}>
           <ThemedView style={styles.header}>
-            {title ? <MemphisConfetti /> : null}
+            {title && !plain ? <MemphisConfetti /> : null}
             {title ? <ThemedText type="subtitle">{title}</ThemedText> : null}
             {subtitle ? <ThemedText themeColor="textSecondary">{subtitle}</ThemedText> : null}
           </ThemedView>
-        ) : null}
+          <PalettePicker />
+        </View>
         {children}
       </ThemedView>
     </ScrollView>
@@ -125,7 +129,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.four,
     gap: Spacing.four,
   },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.three,
+    // Above the content below, so the open dropdown covers it.
+    zIndex: 10,
+  },
   header: {
+    flex: 1,
     gap: Spacing.one,
   },
 });

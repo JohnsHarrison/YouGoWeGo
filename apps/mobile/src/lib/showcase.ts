@@ -12,6 +12,8 @@ export type ShowcaseItem = {
   item_tags: string[];
   /** The restaurant's own tags. */
   custom_tags: string[];
+  /** The creator's choice to be credited on this video; null until they choose (0041). */
+  credit_creator: boolean | null;
   created_at: string;
   updated_at: string;
 };

@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { DeleteAccount } from '@/components/delete-account';
 import { CreatorProfileForm } from '@/components/creator-profile-form';
 import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
@@ -36,6 +37,7 @@ export default function ProfileScreen() {
       {profile?.role !== 'admin' ? <ContactForm /> : null}
 
       <Button label="Sign out" variant="secondary" onPress={() => supabase.auth.signOut()} />
+      <DeleteAccount />
     </Screen>
   );
 }

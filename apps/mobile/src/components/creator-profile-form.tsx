@@ -26,7 +26,7 @@ import { useAuth } from '@/providers/auth-provider';
 
 export const MIN_SAMPLES = 3;
 
-type PlatformDraft = { platform: string; handle: string; followers: string };
+type PlatformDraft = { platform: string; siteName: string; handle: string; followers: string };
 
 /** The platform after the last one picked, stopping at "Other". */
 function nextPlatform(last: string | undefined) {
@@ -88,17 +88,17 @@ function Form({
   const [weekly, setWeekly] = useState<WeeklyAvailability>(p?.weekly_availability ?? {});
   const [warnNoHours, setWarnNoHours] = useState(false);
   const [accepting, setAccepting] = useState(p?.accepting_offers ?? true);
-  const [showCredit, setShowCredit] = useState(p?.show_credit ?? true);
   const [acceptingNote, setAcceptingNote] = useState<string | null>(null);
   const [bio, setBio] = useState(p?.bio ?? '');
   const [platforms, setPlatforms] = useState<PlatformDraft[]>(
     initial.platforms.length > 0
       ? initial.platforms.map((x) => ({
           platform: x.platform,
+          siteName: x.site_name ?? '',
           handle: formatHandle(x.handle),
           followers: formatCountInput(x.follower_count?.toString() ?? ''),
         }))
-      : [{ platform: 'TikTok', handle: '', followers: '' }],
+      : [{ platform: 'TikTok', siteName: '', handle: '', followers: '' }],
   );
   const [samples, setSamples] = useState<SampleDraft[]>(() => {
     const saved = initial.samples.map((s) => ({ url: s.url, caption: s.caption ?? '' }));
@@ -142,7 +142,12 @@ function Form({
       if (!displayName.trim()) throw new Error('Enter your name.');
       const filledPlatforms = platforms.filter((x) => x.handle.trim());
       const filledSamples = samples.filter((s) => s.url.trim());
-      const platformNames = filledPlatforms.map((x) => x.platform);
+      if (filledPlatforms.some((x) => x.platform === 'Other' && !x.siteName.trim())) {
+        throw new Error('Add the name of the website for each "Other" handle.');
+      }
+      const platformNames = filledPlatforms.map((x) =>
+        x.platform === 'Other' ? `other:${x.siteName.trim().toLowerCase()}` : x.platform,
+      );
       if (new Set(platformNames).size !== platformNames.length) {
         throw new Error('Each platform can only be listed once.');
       }
@@ -170,7 +175,6 @@ function Form({
           availability: availability.trim() || null,
           weekly_availability: weekly,
           accepting_offers: accepting,
-          show_credit: showCredit,
           bio: bio.trim() || null,
           updated_at: new Date().toISOString(),
         }),
@@ -184,6 +188,7 @@ function Form({
             filledPlatforms.map((x) => ({
               creator_id: userId,
               platform: x.platform,
+              site_name: x.platform === 'Other' ? x.siteName.trim() : null,
               handle: formatHandle(x.handle),
               follower_count: parseCount(x.followers),
             })),
@@ -244,6 +249,15 @@ function Form({
                 if (picked) updatePlatform(i, { platform: picked });
               }}
             />
+            {x.platform === 'Other' ? (
+              <TextField
+                placeholder="Website name (required, e.g. Substack)"
+                accessibilityLabel="Website name, required"
+                maxLength={60}
+                value={x.siteName}
+                onChangeText={(text) => updatePlatform(i, { siteName: text })}
+              />
+            ) : null}
             <TextField
               placeholder="@handle"
               autoCapitalize="none"
@@ -272,7 +286,12 @@ function Form({
           onPress={() =>
             setPlatforms((list) => [
               ...list,
-              { platform: nextPlatform(list.at(-1)?.platform), handle: '', followers: '' },
+              {
+                platform: nextPlatform(list.at(-1)?.platform),
+                siteName: '',
+                handle: '',
+                followers: '',
+              },
             ])
           }
         />
@@ -339,20 +358,6 @@ function Form({
           onChangeText={setAvailability}
         />
         <TextField label="About you (optional)" multiline value={bio} onChangeText={setBio} />
-        <View style={styles.switchRow}>
-          <View style={styles.switchText}>
-            <ThemedText type="smallBold">Credit me on Showcase videos</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              When a restaurant features your video, show &quot;Made with&quot; your name, photo and
-              social handles so viewers can follow you. Saved when you press Save.
-            </ThemedText>
-          </View>
-          <Switch
-            value={showCredit}
-            onValueChange={setShowCredit}
-            accessibilityLabel="Credit me on Showcase videos"
-          />
-        </View>
       </Section>
 
       {message ? <Message>{message}</Message> : null}
