@@ -5,6 +5,7 @@ import { AvatarPicker } from '@/components/avatar';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { DeleteAccount } from '@/components/delete-account';
+import { FoodLog } from '@/components/food-log';
 import { Message } from '@/components/message';
 import { Screen } from '@/components/screen';
 import { Section } from '@/components/section';
@@ -46,6 +47,7 @@ export default function DinerProfileScreen() {
     <Screen variant="plain" title="Your profile">
       <Button label="← Back to restaurants" variant="secondary" onPress={() => goBack('/welcome')} />
       <AccountWarnings />
+      <FoodLog />
       <Card>
         <ThemedText type="small" themeColor="textSecondary">
           Signed in as

@@ -14,6 +14,7 @@ import { Spacing } from '@/constants/theme';
 import { unwrap, useLoad } from '@/hooks/use-load';
 import { useTheme } from '@/hooks/use-theme';
 import { todayIso } from '@/lib/collab-status';
+import { MIN_PUBLIC_LOVES } from '@/lib/dish-marks';
 import {
   allTags,
   filterAndSort,
@@ -28,7 +29,7 @@ import {
   describeUseBy,
   urgencyColors,
 } from '@/lib/menu';
-import { supabase } from '@/lib/supabase';
+import { rpc, supabase } from '@/lib/supabase';
 import type { MenuItem } from '@/lib/types';
 import { useAuth } from '@/providers/auth-provider';
 
@@ -40,25 +41,26 @@ export default function MenuScreen() {
   const userId = session!.user.id;
 
   const { state } = useLoad(async () => {
-    const result = await supabase
-      .from('menu_items')
-      .select(MENU_ITEM_SELECT)
-      .eq('restaurant_id', userId)
-      .order('name');
-    return unwrap(result) as MenuItem[];
+    const [result, loveRows] = await Promise.all([
+      supabase.from('menu_items').select(MENU_ITEM_SELECT).eq('restaurant_id', userId).order('name'),
+      rpc('my_dish_loves') as Promise<{ menu_item_id: string; loves: number }[] | null>,
+    ]);
+    const loves: Record<string, number> = {};
+    for (const r of loveRows ?? []) loves[r.menu_item_id] = r.loves;
+    return { items: unwrap(result) as MenuItem[], loves };
   }, [userId]);
 
   return (
     <Screen
       title="Menu"
-      subtitle="Everything you sell. Only your restaurant can see this list.">
+      subtitle="Everything you sell. Guests see the dishes on your public Menu, but never your costs, use-by dates, camera notes or tags.">
       <Button label="Add item" onPress={() => router.push({ pathname: '/menu-item/[id]', params: { id: 'new' } })} />
       <LoadView state={state}>
-        {(items) =>
+        {({ items, loves }) =>
           items.length === 0 ? (
             <Message>No dishes yet. Add each item you sell, with a photo if you have one.</Message>
           ) : (
-            <MenuList items={items} />
+            <MenuList items={items} loves={loves} />
           )
         }
       </LoadView>
@@ -66,7 +68,7 @@ export default function MenuScreen() {
   );
 }
 
-function MenuList({ items }: { items: MenuItem[] }) {
+function MenuList({ items, loves }: { items: MenuItem[]; loves: Record<string, number> }) {
   const theme = useTheme();
   const [sort, setSort] = useState<MenuSort>('Name');
   const [useBy, setUseBy] = useState<UseByFilter>('Any');
@@ -155,6 +157,20 @@ function MenuList({ items }: { items: MenuItem[] }) {
                     📷 Looks good on camera
                   </ThemedText>
                 ) : null}
+                {item.show_on_menu ? (
+                  loves[item.id] ? (
+                    <ThemedText type="small">
+                      👍 {loves[item.id]} {loves[item.id] === 1 ? 'diner' : 'diners'} loved this
+                      {loves[item.id] < MIN_PUBLIC_LOVES
+                        ? ` (shown in public from ${MIN_PUBLIC_LOVES})`
+                        : ''}
+                    </ThemedText>
+                  ) : null
+                ) : (
+                  <ThemedText type="small" themeColor="textSecondary">
+                    Hidden from your public Menu
+                  </ThemedText>
+                )}
                 {/* Dates further out than a week have no banner, just this line. */}
                 {label?.urgency === 'later' ? (
                   <ThemedText type="small" themeColor="textSecondary">

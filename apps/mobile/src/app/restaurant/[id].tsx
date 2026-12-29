@@ -5,6 +5,7 @@ import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { LoadView } from '@/components/load-view';
+import { PublicMenu } from '@/components/public-menu';
 import { Message } from '@/components/message';
 import { Screen } from '@/components/screen';
 import { type ShowcaseEntry, ShowcaseLayout, TagList } from '@/components/showcase-layout';
@@ -141,6 +142,8 @@ function PublicShowcase({
         empty={`${r.name} hasn't added any videos to its Showcase yet.`}
         onOpen={(entry) => setOpen(videos.find((v) => v.collab_id === entry.id) ?? null)}
       />
+
+      <PublicMenu restaurantId={r.user_id} />
 
       {session ? null : (
       <Card>

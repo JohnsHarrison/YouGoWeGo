@@ -175,6 +175,7 @@ function ItemForm({ item, tagOptions }: { item: MenuItem | null; tagOptions: str
   const [photoPath, setPhotoPath] = useState(item?.photo_path ?? null);
   const [tags, setTags] = useState<string[]>(item?.tags ?? []);
   const [onCamera, setOnCamera] = useState(item?.on_camera ?? false);
+  const [showOnMenu, setShowOnMenu] = useState(item?.show_on_menu ?? true);
   /** YYYY-MM-DD, or null for no use-by date. */
   const [useBy, setUseBy] = useState<string | null>(item?.use_by ?? null);
   const [pickingUseBy, setPickingUseBy] = useState(false);
@@ -237,6 +238,7 @@ function ItemForm({ item, tagOptions }: { item: MenuItem | null; tagOptions: str
         photo_path: path,
         tags,
         on_camera: onCamera,
+        show_on_menu: showOnMenu,
         use_by: useBy,
       };
       let dishId = item?.id;
@@ -397,6 +399,23 @@ function ItemForm({ item, tagOptions }: { item: MenuItem | null; tagOptions: str
         onChange={setTags}
         max={MAX_MENU_TAGS}
       />
+
+      <View style={styles.switchRow}>
+        <View style={styles.flex}>
+          <ThemedText type="smallBold">Show on menu</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            Guests and diners see this dish on your public Menu, with its photo, price,
+            description and allergy details. Turn it off for things you don&apos;t sell to
+            the public. You can still use it in comp lists.
+          </ThemedText>
+        </View>
+        <Switch
+          value={showOnMenu}
+          onValueChange={setShowOnMenu}
+          disabled={busy}
+          accessibilityLabel="Show on menu"
+        />
+      </View>
 
       <View style={styles.switchRow}>
         <View style={styles.flex}>

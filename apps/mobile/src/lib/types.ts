@@ -138,6 +138,8 @@ export type MenuItem = {
   use_by: string | null;
   /** The restaurant's note that this dish films well (0034). */
   on_camera: boolean;
+  /** On the restaurant's public Menu (0052); hidden dishes can still go in comp lists. */
+  show_on_menu: boolean;
   created_at: string;
   updated_at: string;
   /**

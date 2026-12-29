@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AdminAccountTools } from '@/components/admin-account-tools';
+import { AdminDinerMarks } from '@/components/admin-diner-marks';
 import { Avatar } from '@/components/avatar';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
@@ -126,6 +127,7 @@ export default function AccountScreen() {
                 </ThemedText>
               </Card>
             ) : null}
+            {isAdmin && data.profile.role === 'diner' ? <AdminDinerMarks userId={id} /> : null}
             {isAdmin && data.profile.role !== 'diner' ? (
               <ReviewHistory status={data.profile.approval_status} reviews={data.reviews} />
             ) : null}
