@@ -10,7 +10,7 @@ import {
   formatMoney,
   isEnded,
   nextStepText,
-  STATUS_LABELS,
+  statusLabel,
 } from '@/lib/collab-status';
 import type { Collab, UserRole } from '@/lib/types';
 
@@ -33,7 +33,7 @@ export function CollabCard({ collab, role, otherName, showDates }: CollabCardPro
               {otherName}
             </ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
-              {STATUS_LABELS[collab.status]}
+              {statusLabel(collab)}
             </ThemedText>
           </View>
           <ThemedText type="small" themeColor="textSecondary">

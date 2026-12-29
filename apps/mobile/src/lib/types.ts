@@ -185,10 +185,16 @@ export type Collab = {
   collab_terms: string | null;
   revision_count: number;
   revision_note: string | null;
-  /** The restaurant's optional note when it closed the collab. */
+  /** The optional note from whoever ended the collab (never a safety note). */
   close_reason: string | null;
-  /** Why it closed, from CLOSE_REASONS (migration 0043). */
-  close_reason_code: string | null;
+  /** Who ended it (migration 0044). */
+  ended_by: 'creator' | 'restaurant' | 'both' | 'admin' | 'system' | null;
+  /** Why, as a code from lib/end-reasons. */
+  end_reason: string | null;
+  /** The tracker step it stopped at: 0 Offer, 1 Visit, 2 Video, 3 Review. */
+  stopped_step: number | null;
+  /** Ended with nobody at fault: a grey bar instead of red. */
+  no_fault: boolean;
   creator_post_url: string | null;
   offered_at: string;
   accepted_at: string | null;

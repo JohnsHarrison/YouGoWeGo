@@ -36,8 +36,13 @@ type Party = 'creator' | 'restaurant';
 function progressOf(collab: Collab): {
   step: number;
   turn: Party | null;
-  outcome: 'active' | 'done' | 'stopped';
+  outcome: 'active' | 'done' | 'stopped' | 'neutral';
 } {
+  // Ended by someone (migration 0044): stop where it was, grey when nobody's at fault.
+  const ended = (fallback: number) => {
+    const step = collab.stopped_step ?? fallback;
+    return { step, turn: null, outcome: collab.no_fault ? 'neutral' : 'stopped' } as const;
+  };
   switch (collab.status) {
     case 'offered':
       return { step: 0, turn: 'creator', outcome: 'active' };
@@ -59,13 +64,16 @@ function progressOf(collab: Collab): {
     case 'closed':
       return { step: 3, turn: null, outcome: 'stopped' };
     case 'declined':
-      return { step: 0, turn: null, outcome: 'stopped' };
+      return { step: 0, turn: null, outcome: 'neutral' };
     case 'cancelled':
-      return { step: collab.accepted_at ? 1 : 0, turn: null, outcome: 'stopped' };
+      return ended(collab.visited_at ? 2 : collab.accepted_at ? 1 : 0);
     case 'no_show':
       return { step: 1, turn: null, outcome: 'stopped' };
     case 'expired':
-      return { step: 2, turn: null, outcome: 'stopped' };
+      // An offer nobody answered is nobody's fault; a missing video is.
+      return collab.accepted_at
+        ? { step: 2, turn: null, outcome: 'stopped' }
+        : { step: 0, turn: null, outcome: 'neutral' };
   }
 }
 
@@ -86,7 +94,14 @@ export function CollabProgress({
   const theme = useTheme();
   const { step, turn, outcome } = progressOf(collab);
   const fillColor =
-    outcome === 'done' ? theme.success : outcome === 'stopped' ? theme.danger : theme.accent;
+    outcome === 'done'
+      ? theme.success
+      : outcome === 'stopped'
+        ? theme.danger
+        : outcome === 'neutral'
+          ? theme.textSecondary
+          : theme.accent;
+  const halted = outcome === 'stopped' || outcome === 'neutral';
   const turnId = turn === 'creator' ? collab.creator_id : turn === 'restaurant' ? collab.restaurant_id : null;
 
   // The bar grows to the current step when the page opens.
@@ -104,7 +119,7 @@ export function CollabProgress({
   const summary =
     outcome === 'done'
       ? 'Collab complete.'
-      : outcome === 'stopped'
+      : halted
         ? collab.status === 'closed'
           ? 'Stopped at Review: no final video was agreed.'
           : `Stopped at ${STEPS[step]}.`
@@ -152,7 +167,7 @@ export function CollabProgress({
                   <View
                     style={[
                       styles.bubble,
-                      finished || (isCurrent && outcome === 'stopped')
+                      finished || (isCurrent && halted)
                         ? { backgroundColor: fillColor }
                         : {
                             backgroundColor: theme.background,
@@ -161,7 +176,7 @@ export function CollabProgress({
                           },
                     ]}>
                     {finished ? <ThemedText style={styles.mark}>✓</ThemedText> : null}
-                    {isCurrent && outcome === 'stopped' ? (
+                    {isCurrent && halted ? (
                       <ThemedText style={styles.mark}>✕</ThemedText>
                     ) : null}
                   </View>

@@ -14,6 +14,23 @@ export const STATUS_LABELS: Record<CollabStatus, string> = {
   expired: 'Expired',
 };
 
+/** The status as shown to people, telling apart the different kinds of ending. */
+export function statusLabel(collab: Collab) {
+  switch (collab.status) {
+    case 'cancelled':
+      if (collab.end_reason === 'account_deleted') return 'Cancelled: account deleted';
+      if (collab.ended_by === 'creator') return 'Withdrawn by the creator';
+      if (collab.ended_by === 'restaurant') {
+        return collab.stopped_step === 0 ? 'Withdrawn' : 'Cancelled by the restaurant';
+      }
+      return 'Cancelled';
+    case 'expired':
+      return collab.accepted_at ? 'Expired: no video delivered' : 'Offer expired';
+    default:
+      return statusLabel(collab);
+  }
+}
+
 const ENDED: CollabStatus[] = ['declined', 'cancelled', 'no_show', 'approved', 'closed', 'expired'];
 
 /**
@@ -48,7 +65,7 @@ export function isWaitingOn(collab: Collab, role: UserRole, today = todayIso()) 
 
 /** One line telling this side what happens next. */
 export function nextStepText(collab: Collab, role: UserRole) {
-  if (role === 'admin') return STATUS_LABELS[collab.status];
+  if (role === 'admin') return statusLabel(collab);
   const isRestaurant = role === 'restaurant';
   switch (collab.status) {
     case 'offered':

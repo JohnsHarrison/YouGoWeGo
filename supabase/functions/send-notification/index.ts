@@ -44,8 +44,14 @@ const MESSAGES: Record<string, { subject: string; body: string }> = {
   restaurant_closes_often: { subject: 'A restaurant is closing collabs often', body: 'A restaurant has now closed 2 of its last 5 finished collabs. Open the collab to review it.' },
   deadline_extended: { subject: 'Deadline extended', body: 'The restaurant gave you more time to deliver the video.' },
   visit_confirm_missed: { subject: 'Missed deadline: confirm the visit', body: "You didn't confirm the creator's visit within 3 days, so it counts as a missed deadline on your rating. Open the app to confirm it now." },
-  video_auto_approved: { subject: 'Video approved automatically', body: "The video wasn't reviewed within 7 days, so it was approved automatically and counts as a missed deadline on your rating. You can download it in the app." },
+  video_auto_approved: { subject: 'Video approved automatically', body: "The video wasn't reviewed within 7 days, so it was approved automatically. You can download it in the app." },
   video_showcased: { subject: 'Your video is in a Showcase', body: 'A restaurant featured your video in its Showcase. Open the app to choose whether you are credited on it.' },
+  offer_withdrawn: { subject: 'An offer was withdrawn', body: 'The restaurant withdrew its offer. Open the app to see why.' },
+  creator_withdrew: { subject: 'A creator withdrew from your collab', body: 'The creator withdrew from this collab. Open the app to see why.' },
+  restaurant_cancelled: { subject: 'Your visit was cancelled', body: 'The restaurant cancelled your visit. Open the app to see why. An admin will review it.' },
+  review_needed: { subject: 'A collab ending needs a decision', body: 'A collab was cancelled, withdrawn or closed. Open it to decide whether anyone loses trust score.' },
+  safety_report: { subject: 'Urgent: safety report', body: 'Someone ended a collab with a safety concern. Open the collab to read the report.' },
+  review_ruled: { subject: 'An admin reviewed your collab', body: 'An admin decided whether ending this collab affects anyone\'s trust score. Open the app to see the decision.' },
   collab_expired: { subject: 'A collab was closed as overdue', body: 'The video was not delivered by the deadline, so the collab was closed.' },
 };
 

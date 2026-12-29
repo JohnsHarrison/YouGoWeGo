@@ -4,10 +4,10 @@ import { Linking, Platform, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
-import { ChipSelect } from '@/components/chip-select';
-import { CloseDetails } from '@/components/close-details';
 import { CollabProgress } from '@/components/collab-progress';
 import { CompListView } from '@/components/comp-list-view';
+import { EndCollab } from '@/components/end-collab';
+import { EndDetails } from '@/components/end-details';
 import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
 import { Screen } from '@/components/screen';
@@ -30,7 +30,6 @@ import {
   type WeeklyAvailability,
 } from '@/lib/availability';
 import { type AvatarInfo, loadAvatars } from '@/lib/avatar';
-import { CLOSE_REASONS, CLOSE_SCORE_NOTE, type CloseReason } from '@/lib/close-reasons';
 import { collabSummary } from '@/lib/collab-summary';
 import {
   addDays,
@@ -38,7 +37,7 @@ import {
   formatDate,
   DATE_PLACEHOLDER,
   parseDate,
-  STATUS_LABELS,
+  statusLabel,
   todayIso,
 } from '@/lib/collab-status';
 import { isWebUrl, openUserLink } from '@/lib/links';
@@ -128,7 +127,7 @@ function CollabDetails({
       <View style={styles.header}>
         <ThemedText type="subtitle">{title}</ThemedText>
         <ThemedText themeColor="textSecondary">
-          Tier {collab.tier} · {STATUS_LABELS[collab.status]}
+          Tier {collab.tier} · {statusLabel(collab)}
         </ThemedText>
         <CollabProgress collab={collab} avatars={data.avatars} names={names} />
         <Card>
@@ -178,7 +177,12 @@ function CollabDetails({
           </Card>
         </Section>
       ) : null}
-      <CloseDetails collab={collab} role={role} names={names} />
+      <EndDetails
+        collab={collab}
+        role={role}
+        myId={role === 'creator' ? collab.creator_id : collab.restaurant_id}
+        names={names}
+      />
 
       {videos.length ? (
         <Section title="Videos">
@@ -362,7 +366,6 @@ function Actions({
   const [newVisitDate, setNewVisitDate] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [note, setNote] = useState('');
-  const [closeReason, setCloseReason] = useState<CloseReason | null>(null);
   const [newDeadline, setNewDeadline] = useState(
     formatDate(addDays(collab.delivery_deadline, 7)),
   );
@@ -449,25 +452,14 @@ function Actions({
             })
           }
         />
-        <Button
-          label="Decline"
-          variant="secondary"
-          disabled={busy}
-          onPress={() => act('respond_to_offer', { accept: false })}
-        />
       </Card>,
+      <EndCollab key="decline" collab={collab} kind="decline_offer" onEnded={reload} />,
     );
   }
 
   if (collab.status === 'offered' && isRestaurant) {
     content.push(
-      <Button
-        key="withdraw"
-        label="Withdraw offer"
-        variant="secondary"
-        disabled={busy}
-        onPress={() => act('cancel_collab', { reason: 'Offer withdrawn' })}
-      />,
+      <EndCollab key="withdraw" collab={collab} kind="withdraw_offer" onEnded={reload} />,
     );
   }
 
@@ -546,19 +538,21 @@ function Actions({
     }
     if (role !== 'admin') {
       content.push(
-        <Button
+        <EndCollab
           key="cancel"
-          label="Cancel this visit"
-          variant="secondary"
-          disabled={busy}
-          onPress={() => act('cancel_collab', { reason: `Cancelled by the ${role}` })}
+          collab={collab}
+          kind={isCreator ? 'creator_before_visit' : 'restaurant_before_visit'}
+          onEnded={reload}
         />,
       );
     }
   }
 
   if ((collab.status === 'visited' || collab.status === 'revision_requested') && isCreator) {
-    content.push(<VideoUpload key="upload" collabId={collab.id} onDelivered={reload} />);
+    content.push(
+      <VideoUpload key="upload" collabId={collab.id} onDelivered={reload} />,
+      <EndCollab key="withdraw" collab={collab} kind="creator_after_visit" onEnded={reload} />,
+    );
   }
 
   if ((collab.status === 'visited' || collab.status === 'revision_requested') && isRestaurant && overdue) {
@@ -604,7 +598,7 @@ function Actions({
         {collab.delivered_at ? (
           <ThemedText type="small" themeColor="textSecondary">
             Review by {formatDate(addDays(collab.delivered_at.slice(0, 10), 7))}. After that the
-            video is approved automatically and it counts as a missed deadline on your rating.
+            video is approved automatically.
           </ThemedText>
         ) : null}
         <Button
@@ -628,44 +622,13 @@ function Actions({
             />
           </>
         ) : (
-          <>
-            <ThemedText type="smallBold">Declining? Pick why</ThemedText>
-            <ChipSelect
-              options={CLOSE_REASONS.map((r) => r.label)}
-              selected={closeReason ? [CLOSE_REASONS.find((r) => r.code === closeReason)!.label] : []}
-              onChange={(next) => {
-                const current = CLOSE_REASONS.find((r) => r.code === closeReason)?.label;
-                const picked = next.find((n) => n !== current);
-                setCloseReason(CLOSE_REASONS.find((r) => r.label === picked)?.code ?? null);
-              }}
-            />
-            <TextField
-              placeholder={
-                closeReason === 'other'
-                  ? 'Say why (required, shared with the creator and admins)'
-                  : 'Add details (optional, shared with the creator and admins)'
-              }
-              multiline
-              value={note}
-              onChangeText={setNote}
-            />
-            <ThemedText type="small" themeColor="textSecondary">
-              Declining closes the collab: you won&apos;t be able to watch, download or showcase
-              the video. {CLOSE_SCORE_NOTE}
-            </ThemedText>
-            <Button
-              label="Decline and close"
-              variant="secondary"
-              disabled={busy || !closeReason || (closeReason === 'other' && !note.trim())}
-              onPress={() =>
-                act('review_video', {
-                  decision: 'close',
-                  reason: closeReason,
-                  note: note.trim() || null,
-                })
-              }
-            />
-          </>
+          <EndCollab
+            collab={collab}
+            kind="close"
+            inline
+            onEnded={reload}
+            extraWarning="Declining closes the collab: you won't be able to watch, download or showcase the video."
+          />
         )}
       </Card>,
     );

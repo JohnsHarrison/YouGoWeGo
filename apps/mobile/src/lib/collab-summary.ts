@@ -2,6 +2,7 @@
 // for whoever is looking: the restaurant, the creator, or (plainly) an admin.
 
 import { formatDate, todayIso } from '@/lib/collab-status';
+import { endReasonLabel } from '@/lib/end-reasons';
 import type { Collab, UserRole } from '@/lib/types';
 
 export function collabSummary(collab: Collab, role: UserRole, names: Record<string, string>) {
@@ -11,6 +12,9 @@ export function collabSummary(collab: Collab, role: UserRole, names: Record<stri
   const due = `${formatDate(collab.delivery_deadline)}${collab.deadline_extended ? ' (extended)' : ''}`;
   const pick = (restaurant: string, creator: string, admin: string) =>
     role === 'restaurant' ? restaurant : role === 'creator' ? creator : admin;
+  const label = endReasonLabel(collab.end_reason);
+  /** " Reason: The dates don't work for me." when there is one. */
+  const why = label && collab.end_reason !== 'account_deleted' ? ` Reason: ${label}.` : '';
 
   switch (collab.status) {
     case 'offered':
@@ -22,12 +26,41 @@ export function collabSummary(collab: Collab, role: UserRole, names: Record<stri
 
     case 'declined':
       return pick(
-        `${c} declined your offer.`,
-        `You declined ${r}'s offer.`,
-        `${c} declined ${r}'s offer.`,
+        `${c} declined your offer.${why}`,
+        `You declined ${r}'s offer.${why}`,
+        `${c} declined ${r}'s offer.${why}`,
       );
 
     case 'cancelled':
+      if (collab.end_reason === 'account_deleted') {
+        return pick(
+          `This collab was cancelled because ${c} deleted their account.`,
+          `This collab was cancelled because ${r} deleted their account.`,
+          `Cancelled: an account was deleted (${r} × ${c}).`,
+        );
+      }
+      if (collab.ended_by === 'restaurant' && collab.stopped_step === 0) {
+        return pick(
+          `You withdrew your offer to ${c}.${why}`,
+          `${r} withdrew their offer.${why}`,
+          `${r} withdrew their offer to ${c}.${why}`,
+        );
+      }
+      if (collab.ended_by === 'restaurant') {
+        return pick(
+          `You cancelled ${c}'s visit.${why}`,
+          `${r} cancelled your visit.${why}`,
+          `${r} cancelled ${c}'s visit.${why}`,
+        );
+      }
+      if (collab.ended_by === 'creator') {
+        const after = collab.stopped_step === 2 ? ' after their visit' : '';
+        return pick(
+          `${c} withdrew from this collab${after}.${why}`,
+          `You withdrew from this collab with ${r}${after ? ' after your visit' : ''}.${why}`,
+          `${c} withdrew from ${r}'s collab${after}.${why}`,
+        );
+      }
       return pick(
         `This collab with ${c} was cancelled.`,
         `This collab with ${r} was cancelled.`,

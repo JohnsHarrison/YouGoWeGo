@@ -19,8 +19,8 @@ type Score = {
   average: number | null;
   ratings: number;
   missed: number;
-  /** Closes an admin ruled against them (migration 0043). */
-  close_penalties: number;
+  /** Endings an admin (or the app, for withdrawing after a visit) counted against them (0044). */
+  review_penalties: number;
   /** Restaurants: closes past the first among their last 5 finished collabs. */
   extra_closes: number;
   score: number | null;
@@ -35,7 +35,6 @@ const MISSED_TEXT: Record<string, string> = {
   no_show: "Creator didn't come in for the visit",
   late_video: 'Creator delivered the video late',
   late_visit_confirm: "Restaurant didn't confirm the visit within 3 days",
-  late_video_review: "Restaurant didn't review the video within 7 days",
 };
 
 function plural(n: number, word: string) {
@@ -98,7 +97,7 @@ export function ScoreSummary({ userId }: { userId: string }) {
         average: null,
         ratings: 0,
         missed: 0,
-        close_penalties: 0,
+        review_penalties: 0,
         extra_closes: 0,
         score: null,
       }
@@ -121,13 +120,13 @@ export function ScoreSummary({ userId }: { userId: string }) {
               {plural(s.ratings, 'rating')}
               {s.average !== null ? ` (average ${Number(s.average).toFixed(1)})` : ''} ·{' '}
               {plural(s.missed, 'missed deadline')}
-              {s.close_penalties > 0 ? ` · ${plural(s.close_penalties, 'close')} ruled against` : ''}
+              {s.review_penalties > 0 ? ` · ${plural(s.review_penalties, 'review')} against` : ''}
               {s.extra_closes > 0 ? ` · ${plural(s.extra_closes, 'extra recent close')}` : ''}
             </ThemedText>
-            {s.missed > 0 || s.close_penalties > 0 ? (
+            {s.missed > 0 || s.review_penalties > 0 ? (
               <ThemedText type="small" themeColor="textSecondary">
-                Each missed deadline, and each closed collab an admin ruled against you, takes 0.5
-                off the score.
+                Each missed deadline, and each ended collab counted against you (by an admin, or
+                for withdrawing after a visit), takes 0.5 off the score.
               </ThemedText>
             ) : null}
             {s.extra_closes > 0 ? (

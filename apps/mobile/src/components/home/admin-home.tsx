@@ -13,10 +13,11 @@ import { Section } from '@/components/section';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
+import { useTheme } from '@/hooks/use-theme';
 import { formatDate, formatMoney, isEnded } from '@/lib/collab-status';
 import { loadAdminNames, loadCollabs, loadNames } from '@/lib/queries';
 import { rpc, RpcError, supabase } from '@/lib/supabase';
-import type { Profile } from '@/lib/types';
+import type { Collab, Profile } from '@/lib/types';
 import { useAuth } from '@/providers/auth-provider';
 
 type AccountRow = Profile & { submitted_at: string | null; reviewed_at: string | null };
@@ -29,12 +30,13 @@ type OverBudgetRow = { collab_id: string; over_budget_cents: number; budget_cent
 
 /** Simple admin view (PRD 4): approvals, manual pairing (roadmap Phase 1), all collabs. */
 export function AdminHome() {
+  const theme = useTheme();
   const { session, profile } = useAuth();
   // Admins often have no display name set, so fall back to their email.
   const signedInAs = profile?.display_name?.trim() || session?.user.email || 'Unknown';
 
   const { state, reload } = useLoad(async () => {
-    const [accounts, collabs, reviews, overBudgetRows, rulingRows] = await Promise.all([
+    const [accounts, collabs, reviews, overBudgetRows, reviewRows] = await Promise.all([
       supabase
         .from('profiles')
         .select('id, role, approval_status, display_name, review_note, submitted_at, reviewed_at')
@@ -54,10 +56,17 @@ export function AdminHome() {
         .not('over_budget_cents', 'is', null)
         .order('created_at', { ascending: false })
         .limit(50),
-      // Closed collabs an admin has already ruled on (0043).
-      supabase.from('close_rulings').select('collab_id'),
+      // Endings waiting for an admin to decide any penalty (0044): urgent ones first.
+      supabase
+        .from('collab_reviews')
+        .select('urgent, kind, created_at, collabs(*)')
+        .eq('status', 'open')
+        .order('urgent', { ascending: false })
+        .order('created_at'),
     ]);
-    const ruled = new Set((unwrap(rulingRows) as { collab_id: string }[]).map((r) => r.collab_id));
+    const toDecide = (
+      unwrap(reviewRows) as unknown as { urgent: boolean; kind: string; collabs: Collab }[]
+    ).filter((r) => r.collabs);
     const rows = unwrap(accounts) as AccountRow[];
 
     // Newest first, so the first approval seen per account is its latest.
@@ -71,26 +80,31 @@ export function AdminHome() {
     }
 
     const [names, reviewerNames] = await Promise.all([
-      loadNames(collabs.flatMap((c) => [c.restaurant_id, c.creator_id])),
+      loadNames(
+        [...collabs, ...toDecide.map((r) => r.collabs)].flatMap((c) => [
+          c.restaurant_id,
+          c.creator_id,
+        ]),
+      ),
       loadAdminNames(
         Object.values(approvals).flatMap((a) => (a.reviewerId ? [a.reviewerId] : [])),
       ),
     ]);
     const overBudget = unwrap(overBudgetRows) as OverBudgetRow[];
-    return { accounts: rows, collabs, names, approvals, reviewerNames, overBudget, ruled };
+    return { accounts: rows, collabs, names, approvals, reviewerNames, overBudget, toDecide };
   });
 
   return (
     <Screen title="Admin" subtitle={`Signed in as ${signedInAs}`}>
       <LoadView state={state}>
-        {({ accounts, collabs, names, approvals, reviewerNames, overBudget, ruled }) => {
+        {({ accounts, collabs, names, approvals, reviewerNames, overBudget, toDecide }) => {
           const pending = accounts.filter((a) => a.approval_status === 'pending');
           const approved = accounts.filter((a) => a.approval_status === 'approved');
           // Collabs that ended badly, for follow-up.
           const flagged = collabs.filter((c) => ['no_show', 'closed', 'expired'].includes(c.status));
-          // Closes still waiting for a fair/unfair ruling, listed first.
-          const toRule = flagged.filter((c) => c.status === 'closed' && !ruled.has(c.id));
-          const otherFlagged = flagged.filter((c) => !toRule.includes(c));
+          // Anything already in the review list isn't repeated under "Needs a look".
+          const reviewing = new Set(toDecide.map((r) => r.collabs.id));
+          const otherFlagged = flagged.filter((c) => !reviewing.has(c.id));
           const collabById = new Map(collabs.map((c) => [c.id, c]));
 
           return (
@@ -148,19 +162,26 @@ export function AdminHome() {
                 onPaired={reload}
               />
 
-              {toRule.length ? (
-                <Section title={`Closes to rule on (${toRule.length})`}>
+              {toDecide.length ? (
+                <Section title={`Reviews to decide (${toDecide.length})`}>
                   <ThemedText type="small" themeColor="textSecondary">
-                    The restaurant declined the revised video. Open each one, watch both versions
-                    and rule whether closing was fair.
+                    Collabs that were closed, cancelled or withdrawn. Open each one, read what
+                    happened and decide whether anyone loses 0.5. Urgent ones (safety reports
+                    and day-of cancellations) are first.
                   </ThemedText>
-                  {toRule.map((c) => (
-                    <CollabCard
-                      key={c.id}
-                      collab={c}
-                      role="admin"
-                      otherName={`${names[c.restaurant_id]} × ${names[c.creator_id]}`}
-                    />
+                  {toDecide.map(({ collabs: c, urgent }) => (
+                    <View key={c.id} style={styles.flaggedItem}>
+                      {urgent ? (
+                        <ThemedText type="smallBold" style={{ color: theme.danger }}>
+                          Urgent
+                        </ThemedText>
+                      ) : null}
+                      <CollabCard
+                        collab={c}
+                        role="admin"
+                        otherName={`${names[c.restaurant_id]} × ${names[c.creator_id]}`}
+                      />
+                    </View>
                   ))}
                 </Section>
               ) : null}
