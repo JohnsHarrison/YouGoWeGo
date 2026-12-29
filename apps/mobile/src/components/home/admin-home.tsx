@@ -100,6 +100,7 @@ export function AdminHome() {
         {({ accounts, collabs, names, approvals, reviewerNames, overBudget, toDecide }) => {
           const pending = accounts.filter((a) => a.approval_status === 'pending');
           const approved = accounts.filter((a) => a.approval_status === 'approved');
+          const suspended = accounts.filter((a) => a.approval_status === 'suspended');
           // Collabs that ended badly, for follow-up.
           const flagged = collabs.filter((c) => ['no_show', 'closed', 'expired'].includes(c.status));
           // Anything already in the review list isn't repeated under "Needs a look".
@@ -155,6 +156,24 @@ export function AdminHome() {
                     );
                   })}
               </Section>
+
+              {suspended.length ? (
+                <Section title={`Suspended accounts (${suspended.length})`}>
+                  {suspended.map((a) => (
+                    <Card key={a.id}>
+                      <ThemedText type="smallBold">{a.display_name ?? 'Unnamed'}</ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {a.role === 'creator' ? 'Creator' : 'Restaurant'} · Suspended
+                      </ThemedText>
+                      <Button
+                        label="View profile"
+                        variant="secondary"
+                        onPress={() => router.push(`/account/${a.id}`)}
+                      />
+                    </Card>
+                  ))}
+                </Section>
+              ) : null}
 
               <PairForm
                 restaurants={approved.filter((a) => a.role === 'restaurant')}

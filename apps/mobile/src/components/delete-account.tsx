@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -9,8 +10,15 @@ import { Spacing } from '@/constants/theme';
 import { errorMessage } from '@/hooks/use-load';
 import { useTheme } from '@/hooks/use-theme';
 import { AVATAR_BUCKET } from '@/lib/avatar';
+import { statusLabel } from '@/lib/collab-status';
+import { loadNames } from '@/lib/queries';
 import { rpc, supabase } from '@/lib/supabase';
+import type { Collab } from '@/lib/types';
 import { useAuth } from '@/providers/auth-provider';
+
+const OPEN_STATUSES = ['offered', 'booked', 'visited', 'delivered', 'revision_requested'];
+
+type OpenCollab = { collab: Collab; other: string };
 
 const CONFIRM_WORD = 'DELETE';
 
@@ -25,10 +33,44 @@ export function DeleteAccount() {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // Case 14: collabs still open when they ask to delete; null until checked.
+  const [openCollabs, setOpenCollabs] = useState<OpenCollab[] | null>(null);
+  const [deleteAnyway, setDeleteAnyway] = useState(false);
 
   if (!session || profile?.role === 'admin') return null;
   const userId = session.user.id;
   const isRestaurant = profile?.role === 'restaurant';
+
+  async function start() {
+    setOpen(true);
+    setMessage(null);
+    try {
+      const { data, error } = await supabase
+        .from('collabs')
+        .select('*')
+        .or(`creator_id.eq.${userId},restaurant_id.eq.${userId}`)
+        .in('status', OPEN_STATUSES)
+        .order('created_at');
+      if (error) throw error;
+      const collabs = (data ?? []) as Collab[];
+      const otherIds = collabs.map((c) => (c.creator_id === userId ? c.restaurant_id : c.creator_id));
+      const names = otherIds.length ? await loadNames(otherIds) : {};
+      setOpenCollabs(
+        collabs.map((c, i) => ({ collab: c, other: names[otherIds[i]] ?? 'Unnamed' })),
+      );
+    } catch {
+      // If the check fails, fall through to the normal confirm step.
+      setOpenCollabs([]);
+    }
+  }
+
+  function reset() {
+    setOpen(false);
+    setTyped('');
+    setMessage(null);
+    setOpenCollabs(null);
+    setDeleteAnyway(false);
+  }
 
   async function remove() {
     setBusy(true);
@@ -55,7 +97,34 @@ export function DeleteAccount() {
         Delete account
       </ThemedText>
       {!open ? (
-        <Button label="Delete my account" variant="secondary" onPress={() => setOpen(true)} />
+        <Button label="Delete my account" variant="secondary" onPress={start} />
+      ) : openCollabs === null ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          Checking your open collabs…
+        </ThemedText>
+      ) : openCollabs.length && !deleteAnyway ? (
+        <>
+          <ThemedText type="smallBold">Finish or cancel these first?</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            You have {openCollabs.length} open collab{openCollabs.length === 1 ? '' : 's'}.
+            Deleting your account cancels {openCollabs.length === 1 ? 'it' : 'them'} and tells the
+            other side. Finishing or cancelling them yourself is fairer to the people you&apos;re
+            working with.
+          </ThemedText>
+          {openCollabs.map(({ collab, other }) => (
+            <ThemedText key={collab.id} type="small">
+              • {other}: {statusLabel(collab)}
+            </ThemedText>
+          ))}
+          <Button
+            label="Finish or cancel these first"
+            onPress={() => {
+              reset();
+              router.push('/');
+            }}
+          />
+          <Button label="Delete anyway" variant="secondary" onPress={() => setDeleteAnyway(true)} />
+        </>
       ) : (
         <>
           <ThemedText type="small">
@@ -89,11 +158,7 @@ export function DeleteAccount() {
             label="Keep my account"
             variant="secondary"
             disabled={busy}
-            onPress={() => {
-              setOpen(false);
-              setTyped('');
-              setMessage(null);
-            }}
+            onPress={reset}
           />
         </>
       )}

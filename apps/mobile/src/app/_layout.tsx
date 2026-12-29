@@ -61,7 +61,7 @@ function ThemedRoot() {
 /**
  * Which screens exist depends on where the user is:
  * signed out → sign in; profile unfinished or rejected → onboarding;
- * waiting on admin → pending; approved (or admin) → the app.
+ * waiting on admin → pending; suspended → suspended; approved (or admin) → the app.
  */
 function RootStack() {
   const { session, profile, loading } = useAuth();
@@ -75,6 +75,7 @@ function RootStack() {
   const isAdmin = profile?.role === 'admin';
   const approved = isAdmin || profile?.approval_status === 'approved';
   const pending = !isAdmin && profile?.approval_status === 'pending';
+  const suspended = !isAdmin && profile?.approval_status === 'suspended';
   const signedIn = Boolean(session && profile);
   // Signed-out visitors who open a signed-in page land on the public home page. Signed-in
   // users keep the default: the first screen they're allowed to see.
@@ -89,12 +90,16 @@ function RootStack() {
         <Stack.Screen name="sign-up" options={{ headerShown: false }} />
       </Stack.Protected>
 
-      <Stack.Protected guard={signedIn && !approved && !pending} redirectTo={toWelcome}>
+      <Stack.Protected guard={signedIn && !approved && !pending && !suspended} redirectTo={toWelcome}>
         <Stack.Screen name="onboarding" options={{ headerShown: false }} />
       </Stack.Protected>
 
       <Stack.Protected guard={signedIn && pending} redirectTo={toWelcome}>
         <Stack.Screen name="pending" options={{ headerShown: false }} />
+      </Stack.Protected>
+
+      <Stack.Protected guard={signedIn && suspended} redirectTo={toWelcome}>
+        <Stack.Screen name="suspended" options={{ headerShown: false }} />
       </Stack.Protected>
 
       <Stack.Protected guard={signedIn && approved} redirectTo={toWelcome}>

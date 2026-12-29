@@ -149,6 +149,14 @@ const EXTRA_LABELS: Record<string, string> = {
   came_served: 'I came in and was served',
   turned_away: 'I came in but was turned away',
   date_changed: 'The visit date had been changed',
+  account_suspended: 'The account was suspended',
+  offer_expired: 'Nobody answered in time',
+  dispute: 'Dispute between both sides',
+  safety: 'Safety concern',
+  platform_error: 'Platform error',
+  policy_violation: 'Policy violation',
+  fraud: 'Fake or fraudulent account',
+  user_request: "At the user's request",
 };
 
 /** Case 13: why both sides would cancel. */
@@ -165,6 +173,23 @@ export const NO_SHOW_DISPUTE_REASONS: EndReason[] = [
   { code: 'came_served', label: 'I came in and was served' },
   { code: 'turned_away', label: 'I came in but was turned away' },
   { code: 'date_changed', label: 'The visit date had been changed' },
+  { code: 'other', label: 'Other' },
+];
+
+/** Case 15: why an admin acts on an account. */
+export const ACCOUNT_REASONS: EndReason[] = [
+  { code: 'policy_violation', label: 'Policy violation' },
+  { code: 'safety', label: 'Safety concern' },
+  { code: 'fraud', label: 'Fake or fraudulent account' },
+  { code: 'user_request', label: "At the user's request" },
+  { code: 'other', label: 'Other' },
+];
+
+/** Case 16: why an admin cancels one collab. */
+export const ADMIN_CANCEL_REASONS: EndReason[] = [
+  { code: 'dispute', label: 'Dispute between both sides' },
+  { code: 'safety', label: 'Safety concern' },
+  { code: 'platform_error', label: 'Platform error' },
   { code: 'other', label: 'Other' },
 ];
 

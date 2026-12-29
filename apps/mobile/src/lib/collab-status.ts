@@ -20,6 +20,7 @@ export function statusLabel(collab: Collab) {
     case 'cancelled':
       if (collab.end_reason === 'account_deleted') return 'Cancelled: account deleted';
       if (collab.ended_by === 'both') return 'Cancelled by agreement';
+      if (collab.ended_by === 'admin') return 'Cancelled by MeGoWeGo';
       if (collab.end_reason === 'comp_changed') return 'Withdrawn: comp changed';
       if (collab.ended_by === 'creator') return 'Withdrawn by the creator';
       if (collab.ended_by === 'restaurant') {

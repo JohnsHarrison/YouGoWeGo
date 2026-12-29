@@ -2,6 +2,7 @@ import { type Href, router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { AccountWarnings } from '@/components/account-warnings';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { HorizontalScroll } from '@/components/horizontal-scroll';
@@ -165,6 +166,7 @@ export function RestaurantHome() {
 
   return (
     <Screen title="Your collabs">
+      <AccountWarnings />
       <LoadView state={state}>
         {({ collabs, ranked, past, ratings, avatars, hidden, minAudience, names, budget }) => {
           // Creators with an offer or collab still open; only one at a time per creator.

@@ -39,6 +39,14 @@ export function collabSummary(collab: Collab, role: UserRole, names: Record<stri
           `Cancelled: an account was deleted (${r} × ${c}).`,
         );
       }
+      // Case 15 and 16: the reason stays with the admins.
+      if (collab.ended_by === 'admin') {
+        return pick(
+          `This collab with ${c} was cancelled by MeGoWeGo.`,
+          `This collab with ${r} was cancelled by MeGoWeGo.`,
+          `An admin cancelled this collab (${r} × ${c}).${why}`,
+        );
+      }
       if (collab.ended_by === 'both') {
         return pick(
           `You and ${c} agreed to cancel this collab. It doesn't affect anyone's trust score.${why}`,

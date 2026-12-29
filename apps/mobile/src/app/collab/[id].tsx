@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { Linking, Platform, StyleSheet, View } from 'react-native';
 
+import { AdminCollabTools } from '@/components/admin-collab-tools';
 import { CancelByAgreement, PickAnotherDay, VisitCheck } from '@/components/agreements';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
@@ -157,6 +158,8 @@ function CollabDetails({
         requests={data.requests}
         names={names}
       />
+
+      {role === 'admin' ? <AdminCollabTools collab={collab} names={names} onDone={reload} /> : null}
 
       <CollabRating
         collab={collab}

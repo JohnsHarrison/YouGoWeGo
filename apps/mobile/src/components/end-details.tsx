@@ -24,7 +24,8 @@ type Review = {
     | 'creator_withdrew'
     | 'restaurant_cancelled'
     | 'creator_withdrew_after_visit'
-    | 'no_show_dispute';
+    | 'no_show_dispute'
+    | 'admin_cancel';
   /** The creator's reason and note when disputing a no-show (0046). */
   dispute_reason: string | null;
   dispute_note: string | null;
@@ -87,6 +88,8 @@ export function EndDetails({
       : collab.ended_by === 'restaurant'
         ? restaurant
         : null;
+  // Cancelled by MeGoWeGo (cases 15 and 16): only admins see why.
+  const byAdmin = collab.ended_by === 'admin' && role !== 'admin';
   // A safety reason's label is shown, but its note stays with the admins.
   const title = collab.status === 'closed' ? 'Closed because' : 'Why it ended';
 
@@ -99,8 +102,12 @@ export function EndDetails({
             {collab.ended_at ? ` on ${formatDate(collab.ended_at.slice(0, 10))}` : ''}
           </ThemedText>
         ) : null}
-        {reason ? <ThemedText type="smallBold">{reason}</ThemedText> : null}
-        {collab.close_reason ? (
+        {byAdmin ? (
+          <ThemedText type="small">This collab was cancelled by MeGoWeGo.</ThemedText>
+        ) : reason ? (
+          <ThemedText type="smallBold">{reason}</ThemedText>
+        ) : null}
+        {byAdmin ? null : collab.close_reason ? (
           <ThemedText type="small">{collab.close_reason}</ThemedText>
         ) : !reason ? (
           <ThemedText type="small" themeColor="textSecondary">
@@ -289,6 +296,7 @@ const KIND_HINT: Record<Review['kind'], string> = {
   creator_withdrew: 'The creator withdrew before the visit.',
   restaurant_cancelled: 'The restaurant cancelled before the visit.',
   creator_withdrew_after_visit: 'The creator withdrew after the visit, so the video never came.',
+  admin_cancel: 'An admin cancelled this collab.',
   no_show_dispute:
     'The creator disputes the no-show. Uphold it: the no-show stays (−0.5 to the creator). Overturn it: the no-show is removed, and the restaurant loses 0.5.',
 };

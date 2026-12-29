@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
 
+import { AccountWarnings } from '@/components/account-warnings';
 import { Button } from '@/components/button';
 import { CollabLists } from '@/components/home/collab-lists';
 import { type ShowcasedVideo, ShowcaseCredits } from '@/components/home/showcase-credits';
@@ -65,6 +66,7 @@ export function CreatorHome() {
 
   return (
     <Screen title="Your collabs">
+      <AccountWarnings />
       <LoadView state={state}>
         {({ collabs, videos, names, hoursSet, accepting }) => (
           <>

@@ -2,6 +2,7 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { AdminAccountTools } from '@/components/admin-account-tools';
 import { Avatar } from '@/components/avatar';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
@@ -122,6 +123,15 @@ export default function AccountScreen() {
             {isAdmin && data.profile.approval_status === 'pending' ? (
               <ReviewActions userId={id} onDone={reload} />
             ) : null}
+            {isAdmin && data.profile.role ? (
+              <AdminAccountTools
+                userId={id}
+                role={data.profile.role}
+                status={data.profile.approval_status}
+                acceptingOffers={data.creator?.accepting_offers ?? null}
+                onDone={reload}
+              />
+            ) : null}
           </>
         )}
       </LoadView>
@@ -159,6 +169,7 @@ const STATUS_TEXT: Record<ApprovalStatus, string> = {
   pending: 'Waiting for review',
   approved: 'Approved',
   rejected: 'Sent back for changes',
+  suspended: 'Suspended',
 };
 
 function ReviewHistory({ status, reviews }: { status: ApprovalStatus; reviews: Review[] }) {
