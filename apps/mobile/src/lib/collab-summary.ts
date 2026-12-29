@@ -39,6 +39,13 @@ export function collabSummary(collab: Collab, role: UserRole, names: Record<stri
           `Cancelled: an account was deleted (${r} × ${c}).`,
         );
       }
+      if (collab.ended_by === 'both') {
+        return pick(
+          `You and ${c} agreed to cancel this collab. It doesn't affect anyone's trust score.${why}`,
+          `You and ${r} agreed to cancel this collab. It doesn't affect anyone's trust score.${why}`,
+          `${r} and ${c} agreed to cancel this collab.${why}`,
+        );
+      }
       if (collab.ended_by === 'restaurant' && collab.stopped_step === 0) {
         return pick(
           `You withdrew your offer to ${c}.${why}`,

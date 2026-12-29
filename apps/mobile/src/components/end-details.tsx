@@ -12,13 +12,22 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
 import { useTheme } from '@/hooks/use-theme';
-import { formatDate } from '@/lib/collab-status';
-import { endReasonLabel } from '@/lib/end-reasons';
+import { addDays, formatDate, todayIso } from '@/lib/collab-status';
+import { ChipSelect } from '@/components/chip-select';
+import { endReasonLabel, NO_SHOW_DISPUTE_REASONS } from '@/lib/end-reasons';
 import { rpc, supabase } from '@/lib/supabase';
 import type { Collab, UserRole } from '@/lib/types';
 
 type Review = {
-  kind: 'close' | 'creator_withdrew' | 'restaurant_cancelled' | 'creator_withdrew_after_visit';
+  kind:
+    | 'close'
+    | 'creator_withdrew'
+    | 'restaurant_cancelled'
+    | 'creator_withdrew_after_visit'
+    | 'no_show_dispute';
+  /** The creator's reason and note when disputing a no-show (0046). */
+  dispute_reason: string | null;
+  dispute_note: string | null;
   urgent: boolean;
   status: 'open' | 'ruled';
   penalty_to: 'creator' | 'restaurant' | null;
@@ -31,7 +40,7 @@ type Review = {
 
 type SafetyReport = { reporter_id: string | null; note: string; created_at: string };
 
-const ENDED = ['declined', 'cancelled', 'closed'];
+const ENDED = ['declined', 'cancelled', 'closed', 'no_show'];
 
 /**
  * On a collab that someone ended (migration 0044): who ended it and why, the admin's
@@ -67,7 +76,9 @@ export function EndDetails({
   }, [collab.id, ended]);
 
   if (!ended) return null;
-  const reason = endReasonLabel(collab.end_reason);
+  const reason =
+    endReasonLabel(collab.end_reason) ??
+    (collab.status === 'no_show' ? endReasonLabel('no_show') : null);
   const creator = names[collab.creator_id] ?? 'The creator';
   const restaurant = names[collab.restaurant_id] ?? 'The restaurant';
   const who =
@@ -107,6 +118,9 @@ export function EndDetails({
                 isAdmin={role === 'admin'}
                 myId={myId}
               />
+              {!data.review && collab.status === 'no_show' && role === 'creator' ? (
+                <DisputeNoShow collab={collab} onDone={reload} />
+              ) : null}
               {data.review ? (
                 <ReviewCard
                   collabId={collab.id}
@@ -164,6 +178,77 @@ function DeclineReplyView({
   );
 }
 
+/** Case 7: the creator says the no-show isn't right, within 7 days. Admins decide. */
+function DisputeNoShow({ collab, onDone }: { collab: Collab; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  // Disputes are open for 7 days after the no-show was reported.
+  const lastDay = addDays(collab.ended_at?.slice(0, 10) ?? todayIso(), 7);
+  if (todayIso() > lastDay) return null;
+
+  if (!open) {
+    return (
+      <Card>
+        <ThemedText type="small">
+          Think this no-show is wrong? You can dispute it until{' '}
+          {formatDate(lastDay)}.
+        </ThemedText>
+        <Button label="This isn't right" variant="secondary" onPress={() => setOpen(true)} />
+      </Card>
+    );
+  }
+
+  const label = (code: string | null) => NO_SHOW_DISPUTE_REASONS.find((r) => r.code === code)?.label;
+  const needsNote = reason === 'other';
+
+  async function send() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await rpc('dispute_no_show', { collab: collab.id, reason, note: note.trim() || null });
+      onDone();
+    } catch (error) {
+      setMessage(errorMessage(error));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <ThemedText type="smallBold">What happened?</ThemedText>
+      <ChipSelect
+        options={NO_SHOW_DISPUTE_REASONS.map((r) => r.label)}
+        selected={reason ? [label(reason)!] : []}
+        onChange={(next) => {
+          const picked = next.find((n) => n !== label(reason));
+          setReason(NO_SHOW_DISPUTE_REASONS.find((r) => r.label === picked)?.code ?? null);
+        }}
+      />
+      <TextField
+        placeholder={needsNote ? 'Tell us what happened (required)' : 'Add details (optional)'}
+        multiline
+        maxLength={1000}
+        value={note}
+        onChangeText={setNote}
+      />
+      <ThemedText type="small" themeColor="textSecondary">
+        An admin reviews it. If they overturn the no-show, your 0.5 comes back and the
+        restaurant loses 0.5. Until then, the no-show stands.
+      </ThemedText>
+      {message ? <Message>{message}</Message> : null}
+      <Button
+        label={busy ? 'Sending…' : 'Send to an admin'}
+        disabled={busy || !reason || (needsNote && !note.trim())}
+        onPress={send}
+      />
+      <Button label="Leave it" variant="secondary" disabled={busy} onPress={() => setOpen(false)} />
+    </Card>
+  );
+}
+
 function Reports({
   reports,
   isAdmin,
@@ -204,6 +289,8 @@ const KIND_HINT: Record<Review['kind'], string> = {
   creator_withdrew: 'The creator withdrew before the visit.',
   restaurant_cancelled: 'The restaurant cancelled before the visit.',
   creator_withdrew_after_visit: 'The creator withdrew after the visit, so the video never came.',
+  no_show_dispute:
+    'The creator disputes the no-show. Uphold it: the no-show stays (−0.5 to the creator). Overturn it: the no-show is removed, and the restaurant loses 0.5.',
 };
 
 function ReviewCard({
@@ -242,8 +329,16 @@ function ReviewCard({
   }
 
   const loser = review.penalty_to === 'creator' ? creator : restaurant;
-  const verdict =
-    review.status === 'open'
+  const dispute = review.kind === 'no_show_dispute';
+  const verdict = dispute
+    ? review.status === 'open'
+      ? `${creator} disputes this no-show. An admin will decide. Until then, the no-show stands.`
+      : review.penalty_to === 'creator'
+        ? 'An admin reviewed the dispute and upheld the no-show.'
+        : review.penalty_to === 'restaurant'
+          ? `An admin overturned the no-show: ${creator}'s 0.5 is back, and ${restaurant}'s trust score is 0.5 lower.`
+          : 'An admin overturned the no-show. No penalty for anyone.'
+    : review.status === 'open'
       ? 'An admin will review this and decide whether anyone’s trust score is affected.'
       : review.penalty_to === null
         ? 'An admin reviewed this: no penalty for anyone.'
@@ -262,6 +357,12 @@ function ReviewCard({
         themeColor={review.penalty_to ? undefined : 'textSecondary'}>
         {verdict}
       </ThemedText>
+      {dispute && review.dispute_reason ? (
+        <ThemedText type="small">
+          {creator}&apos;s dispute: {endReasonLabel(review.dispute_reason)}
+          {review.dispute_note ? `. “${review.dispute_note}”` : ''}
+        </ThemedText>
+      ) : null}
       {review.after_refusal ? (
         <ThemedText type="small" themeColor="textSecondary">
           This ended after the other side said no to a requested change, so an admin decides.
@@ -289,19 +390,37 @@ function ReviewCard({
           />
           {message ? <Message>{message}</Message> : null}
           <View style={styles.buttons}>
-            <Button label="No penalty" disabled={busy} onPress={() => decide('none')} />
-            <Button
-              label={`−0.5 to ${creator}`}
-              variant="secondary"
-              disabled={busy}
-              onPress={() => decide('creator')}
-            />
-            <Button
-              label={`−0.5 to ${restaurant}`}
-              variant="secondary"
-              disabled={busy}
-              onPress={() => decide('restaurant')}
-            />
+            {dispute ? (
+              <>
+                <Button
+                  label="Uphold the no-show"
+                  disabled={busy}
+                  onPress={() => decide('creator')}
+                />
+                <Button
+                  label="Overturn the no-show"
+                  variant="secondary"
+                  disabled={busy}
+                  onPress={() => decide('restaurant')}
+                />
+              </>
+            ) : (
+              <>
+                <Button label="No penalty" disabled={busy} onPress={() => decide('none')} />
+                <Button
+                  label={`−0.5 to ${creator}`}
+                  variant="secondary"
+                  disabled={busy}
+                  onPress={() => decide('creator')}
+                />
+                <Button
+                  label={`−0.5 to ${restaurant}`}
+                  variant="secondary"
+                  disabled={busy}
+                  onPress={() => decide('restaurant')}
+                />
+              </>
+            )}
             {editing ? (
               <Button
                 label="Keep the decision"

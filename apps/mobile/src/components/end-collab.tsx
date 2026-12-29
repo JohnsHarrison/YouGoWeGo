@@ -6,6 +6,7 @@ import { Card } from '@/components/card';
 import { ChipSelect } from '@/components/chip-select';
 import { Message } from '@/components/message';
 import { endAnywayLabel, hasSuggestion, Suggestions } from '@/components/suggestions';
+import { countWaitingOffers, WaitingOffersPrompt } from '@/components/waiting-offers';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -98,6 +99,10 @@ export function EndCollab({
   const [note, setNote] = useState(initialNote);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** Other offers still waiting after declining "not taking collabs" (case 1). */
+  const [waiting, setWaiting] = useState(0);
+
+  if (waiting) return <WaitingOffersPrompt count={waiting} onDone={onEnded} />;
 
   if (!open) {
     return (
@@ -127,6 +132,14 @@ export function EndCollab({
       if (kind === 'decline_offer') await rpc('decline_offer', args);
       else if (kind === 'close') await rpc('review_video', { ...args, decision: 'close' });
       else await rpc('cancel_collab', args);
+      if (kind === 'decline_offer' && reason === 'not_taking_collabs') {
+        const others = await countWaitingOffers(collab.creator_id);
+        if (others) {
+          setWaiting(others);
+          setBusy(false);
+          return;
+        }
+      }
       onEnded();
     } catch (error) {
       setMessage(errorMessage(error));

@@ -17,6 +17,7 @@ import { errorMessage } from '@/hooks/use-load';
 import { useTheme } from '@/hooks/use-theme';
 import { isOpenOn, type WeeklyAvailability } from '@/lib/availability';
 import { addDays, formatDate, formatMoney, todayIso } from '@/lib/collab-status';
+import { endReasonLabel } from '@/lib/end-reasons';
 import { rpc } from '@/lib/supabase';
 import type { Collab, CollabRequest, CompItemSnapshot, UserRole } from '@/lib/types';
 
@@ -50,6 +51,8 @@ export function describeRequest(r: CollabRequest) {
       return `coming back on ${formatDate(r.proposed_date)} to film again`;
     case 'swap_comp':
       return `changing the comp to ${r.comp_menu_name ?? 'a different comp list'}`;
+    case 'cancel':
+      return 'cancelling the collab by agreement';
   }
 }
 
@@ -64,6 +67,8 @@ function originalTerms(r: CollabRequest, collab: Collab) {
       return `The video is still due ${formatDate(collab.delivery_deadline)}.`;
     case 'swap_comp':
       return 'The original comp stands: serve it as agreed, or cancel the visit.';
+    case 'cancel':
+      return 'The collab carries on as agreed.';
   }
 }
 
@@ -366,6 +371,39 @@ function Answer({
         />
         <Button
           label={`Keep my visit on ${formatDate(collab.visit_date)}`}
+          variant="secondary"
+          disabled={busy}
+          onPress={() => answer(false)}
+        />
+      </Card>
+    );
+  }
+
+  if (r.kind === 'cancel') {
+    // "You asked me to cancel": the answer confirms or denies it.
+    const confirming = r.reason === 'restaurant_asked' || r.reason === 'creator_asked';
+    return (
+      <Card style={[styles.alert, { borderColor: theme.accent }]}>
+        <ThemedText type="smallBold">{otherName} asks to cancel this collab by agreement</ThemedText>
+        <ThemedText type="small">
+          {confirming
+            ? 'They say you asked them to cancel.'
+            : `Reason: ${endReasonLabel(r.reason) ?? 'not given'}.`}
+        </ThemedText>
+        <NoteLine note={r.note} />
+        <ThemedText type="small" themeColor="textSecondary">
+          If you agree, it ends with no penalty for either of you. If you keep it, it carries on
+          as agreed.
+          {confirming ? " If you didn't ask, an admin is told." : ''}
+        </ThemedText>
+        {error}
+        <Button
+          label={confirming ? 'Yes, I asked: cancel it' : 'Agree to cancel'}
+          disabled={busy}
+          onPress={() => answer(true)}
+        />
+        <Button
+          label={confirming ? "I didn't ask: keep the collab" : 'Keep the collab'}
           variant="secondary"
           disabled={busy}
           onPress={() => answer(false)}

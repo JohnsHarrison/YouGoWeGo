@@ -14,6 +14,7 @@ import { Message } from '@/components/message';
 import { MoneyField } from '@/components/money-field';
 import { ThemedText } from '@/components/themed-text';
 import { VideoUpload } from '@/components/video-upload';
+import { countWaitingOffers, WaitingOffersPrompt } from '@/components/waiting-offers';
 import { Spacing } from '@/constants/theme';
 import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
 import { useTheme } from '@/hooks/use-theme';
@@ -49,11 +50,19 @@ export function hasSuggestion(kind: EndKind, reason: string | null, collab: Coll
     case 'withdraw_offer':
       return reason === 'change_offer' || reason === 'plans_changed';
     case 'creator_before_visit':
-      return reason === 'schedule_changed' || reason === 'emergency';
+      return ['schedule_changed', 'emergency', 'restaurant_asked'].includes(reason);
     case 'restaurant_before_visit':
-      return ['closed_that_day', 'short_staffed', 'cant_serve_comp', 'pausing_collabs'].includes(reason);
+      return [
+        'closed_that_day',
+        'short_staffed',
+        'cant_serve_comp',
+        'pausing_collabs',
+        'creator_asked',
+      ].includes(reason);
     case 'creator_after_visit':
-      if (reason === 'cant_meet_deadline' || reason === 'emergency') return !collab.deadline_extended;
+      // An emergency can always be cancelled by agreement (stage 3).
+      if (reason === 'emergency') return true;
+      if (reason === 'cant_meet_deadline') return !collab.deadline_extended;
       if (reason === 'cant_make_changes') return collab.status === 'revision_requested';
       if (reason === 'footage_lost') return !collab.second_visit_date;
       return false;
@@ -145,8 +154,20 @@ function SuggestionChoices(props: SuggestionProps) {
       return <RaiseBudget {...props} keepText="The offer stays open." />;
     }
   }
-  if (kind === 'creator_before_visit') return <NewVisitDay {...props} />;
+  if (kind === 'creator_before_visit') {
+    if (reason === 'restaurant_asked') return <AgreeToCancel {...props} />;
+    if (reason === 'emergency') {
+      return (
+        <>
+          <NewVisitDay {...props} />
+          <AgreeToCancel {...props} />
+        </>
+      );
+    }
+    return <NewVisitDay {...props} />;
+  }
   if (kind === 'restaurant_before_visit') {
+    if (reason === 'creator_asked') return <AgreeToCancel {...props} />;
     if (reason === 'cant_serve_comp') return <SwapComp {...props} />;
     if (reason === 'pausing_collabs') {
       return <RaiseBudget {...props} keepText="The visit goes ahead." />;
@@ -166,6 +187,14 @@ function SuggestionChoices(props: SuggestionProps) {
       );
     }
     if (reason === 'footage_lost') return <FilmAgain {...props} />;
+    if (reason === 'emergency') {
+      return (
+        <>
+          {!props.collab.deadline_extended ? <MoreTime {...props} /> : null}
+          <AgreeToCancel {...props} />
+        </>
+      );
+    }
     return <MoreTime {...props} />;
   }
   if (kind === 'close') return <OneMoreChance {...props} />;
@@ -332,7 +361,10 @@ function SuggestDates(props: SuggestionProps) {
 }
 
 function TakeABreak(props: SuggestionProps) {
-  const { busy, run, error } = useAction(props.onDone);
+  // Set when other offers are still waiting: ask about those before finishing.
+  const [waiting, setWaiting] = useState(0);
+  const { busy, run, error } = useAction(() => {});
+  if (waiting) return <WaitingOffersPrompt count={waiting} onDone={props.onDone} />;
   return (
     <>
       <ThemedText type="smallBold">Taking a break?</ThemedText>
@@ -353,6 +385,9 @@ function TakeABreak(props: SuggestionProps) {
                 .update({ accepting_offers: false })
                 .eq('user_id', props.collab.creator_id),
             );
+            const others = await countWaitingOffers(props.collab.creator_id);
+            if (others) setWaiting(others);
+            else props.onDone();
           })
         }
       />
@@ -659,6 +694,32 @@ function FilmAgain(props: SuggestionProps) {
         label={busy ? 'Sending…' : 'Ask to film again'}
         disabled={busy || !day}
         onPress={() => run(() => requestChange(props, 'film_again', { proposed_date: day }))}
+      />
+    </>
+  );
+}
+
+// Case 13: cancel by agreement --------------------------------------------------------
+
+/** Asks the other side to agree to cancel. Agreed, it ends grey with no penalty. */
+export function AgreeToCancel(props: SuggestionProps) {
+  const { busy, run, error } = useAction(() => {
+    props.onDone();
+    props.onClose();
+  });
+  const confirming = props.reason === 'restaurant_asked' || props.reason === 'creator_asked';
+  return (
+    <>
+      <Hint>
+        {confirming
+          ? `Cancel by agreement: they're asked to confirm they asked you to cancel. If they do, it ends with no penalty for anyone. If they say they didn't, the collab carries on and an admin looks into it.`
+          : `Cancel by agreement: they're asked to agree. If they do, it ends with no penalty for anyone. If they say no, the collab carries on as agreed.`}
+      </Hint>
+      {error}
+      <Button
+        label={busy ? 'Sending…' : 'Ask them to cancel by agreement'}
+        disabled={busy || (props.reason === 'other' && !props.note.trim())}
+        onPress={() => run(() => requestChange(props, 'cancel', {}))}
       />
     </>
   );

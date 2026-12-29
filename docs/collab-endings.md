@@ -737,12 +737,12 @@ When a restaurant wants to change the dishes in a booked collab (case 5 reason 2
 
 **Live, but still to finish:**
 - **Case 14:** the "Finish or cancel these first?" step before deleting an account (stage 4).
-- **Cases 7 and 9:** the no-show reschedule step, disputes, and the due and overdue reminders (stages 3 and 4).
+- **Case 9:** the video due and overdue reminders (stage 4).
 
-**Built in stages 1 and 2:**
+**Built in stages 1 to 3:**
 1. Reasons, notes, safety messages and admin reviews for cases 1, 2, 4, 5, 8 and 11, the grey and red tracker colors, and removing the auto-approval penalty (case 12).
 2. Suggested solutions: moving the visit, asking for or proposing new dates, asking for more time, filming again, swapping comp items with the creator review (Part 4), give one more chance, edit and resend, the offer replies in case 1 (including turning off Accepting offers), the inline budget field (cases 2 and 5), deliver what I can, and the hours, dish and allergy warnings (cases 6 and 18). A refused request sends any later ending to the admins.
+3. Cancel by agreement (case 13, and its options in cases 4, 5, 8 and 10), giving a creator another day after a missed visit, the no-show note and disputes (case 7), and declining waiting offers (cases 1 and 17).
 
 **Still to build:**
-3. Cancel by agreement, the no-show reschedule step and disputes, and declining waiting offers (cases 1 and 17).
 4. Reminders (offer expiring, video due or overdue, review deadline) and the admin suspend, warn and cancel tools.

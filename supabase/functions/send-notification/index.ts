@@ -56,6 +56,10 @@ const MESSAGES: Record<string, { subject: string; body: string }> = {
   request_accepted: { subject: 'Your request was accepted', body: 'The other side accepted the change you asked for. Open the app to see the updated collab.' },
   request_declined: { subject: 'Your request was declined', body: 'The other side said no to the change you asked for. The collab carries on as agreed. Open the app to keep going or end it.' },
   allergy_updated: { subject: 'Allergy details changed on your offer', body: 'The restaurant updated the ingredients or allergy details of a dish in your comp. Open the app to see the new details.' },
+  cancel_requested: { subject: 'Cancel a collab by agreement?', body: 'The other side asked to cancel your collab by agreement. If you agree, it ends with no penalty for either of you. Open the app to answer.' },
+  cancel_disputed: { subject: 'A cancel request was disputed', body: 'Someone said the other side asked them to cancel, and the other side says they did not. Open the collab to look into it.' },
+  visit_missed: { subject: 'You missed your visit', body: 'The restaurant is giving you another day to come in. Open the app to pick one. If you miss it too, it counts as a no-show.' },
+  no_show_disputed: { subject: 'A creator disputed a no-show', body: 'The creator says the no-show you reported is not right. An admin will review it.' },
   collab_expired: { subject: 'A collab was closed as overdue', body: 'The video was not delivered by the deadline, so the collab was closed.' },
 };
 

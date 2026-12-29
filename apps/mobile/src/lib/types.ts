@@ -201,6 +201,10 @@ export type Collab = {
   decline_reply: DeclineReply | null;
   /** A second visit to film again, agreed after the first (migration 0045). */
   second_visit_date: string | null;
+  /** The restaurant gave the creator another day after a missed visit (0046). */
+  another_day_given: boolean;
+  /** Waiting for the creator to pick that day. */
+  rebook_needed: boolean;
   creator_post_url: string | null;
   offered_at: string;
   accepted_at: string | null;
@@ -237,7 +241,8 @@ export type CollabRequestKind =
   | 'propose_dates'
   | 'more_time'
   | 'film_again'
-  | 'swap_comp';
+  | 'swap_comp'
+  | 'cancel';
 
 /** One side asking the other for a change instead of ending the collab (0045). */
 export type CollabRequest = {

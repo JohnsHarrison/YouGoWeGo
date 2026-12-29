@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { Linking, Platform, StyleSheet, View } from 'react-native';
 
+import { CancelByAgreement, PickAnotherDay, VisitCheck } from '@/components/agreements';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ChangeRequests } from '@/components/change-requests';
@@ -501,29 +502,32 @@ function Actions({
   }
 
   if (collab.status === 'booked') {
-    if (isRestaurant && collab.visit_date && collab.visit_date <= today) {
+    // The visit day has come (or the creator was given another day, case 7).
+    if (
+      isRestaurant &&
+      (collab.rebook_needed || (collab.visit_date && collab.visit_date <= today))
+    ) {
       content.push(
-        <Card key="visit">
-          <ThemedText type="smallBold">Did they come in?</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            Confirm by {formatDate(addDays(collab.visit_date, 3))}. After that it counts as a
-            missed deadline on your rating.
-          </ThemedText>
-          <Button
-            label="Yes, they visited"
-            disabled={busy}
-            onPress={() => act('confirm_visit', { showed_up: true })}
-          />
-          <Button
-            label="No-show"
-            variant="secondary"
-            disabled={busy}
-            onPress={() => act('confirm_visit', { showed_up: false })}
-          />
-        </Card>,
+        <VisitCheck
+          key="visit"
+          collab={collab}
+          creatorName={names[collab.creator_id]}
+          onDone={reload}
+        />,
       );
     }
-    if (isCreator && !windowPassed) {
+    if (isCreator && collab.rebook_needed) {
+      content.push(
+        <PickAnotherDay
+          key="another-day"
+          collab={collab}
+          restaurantName={names[collab.restaurant_id]}
+          restaurantHours={restaurantHours}
+          onDone={reload}
+        />,
+      );
+    }
+    if (isCreator && !windowPassed && !collab.rebook_needed) {
       content.push(
         rescheduling ? (
           <Card key="reschedule">
@@ -586,6 +590,22 @@ function Actions({
         />,
       );
     }
+  }
+
+  // Case 13 (and case 10: after the visit, it's the restaurant's only way out).
+  if (
+    role !== 'admin' &&
+    ['booked', 'visited', 'revision_requested'].includes(collab.status)
+  ) {
+    content.push(
+      <CancelByAgreement
+        key="agree"
+        collab={collab}
+        role={role}
+        restaurantHours={restaurantHours}
+        onDone={reload}
+      />,
+    );
   }
 
   if ((collab.status === 'visited' || collab.status === 'revision_requested') && isCreator) {

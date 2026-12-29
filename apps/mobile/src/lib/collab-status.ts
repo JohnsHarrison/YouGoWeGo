@@ -19,6 +19,7 @@ export function statusLabel(collab: Collab) {
   switch (collab.status) {
     case 'cancelled':
       if (collab.end_reason === 'account_deleted') return 'Cancelled: account deleted';
+      if (collab.ended_by === 'both') return 'Cancelled by agreement';
       if (collab.end_reason === 'comp_changed') return 'Withdrawn: comp changed';
       if (collab.ended_by === 'creator') return 'Withdrawn by the creator';
       if (collab.ended_by === 'restaurant') {
@@ -56,6 +57,11 @@ export function isWaitingOn(collab: Collab, role: UserRole, today = todayIso()) 
       // Once the video is overdue the restaurant has a move too: extend or close.
       return role === 'creator' || (role === 'restaurant' && collab.delivery_deadline < today);
     case 'booked':
+      // After a missed visit (case 7) the creator picks another day; if they don't in time,
+      // the restaurant can report the no-show.
+      if (collab.rebook_needed) {
+        return collab.visit_window_end < today ? role === 'restaurant' : role === 'creator';
+      }
       return role === 'restaurant' && collab.visit_date !== null && collab.visit_date <= today;
     case 'delivered':
       return role === 'restaurant';
@@ -72,6 +78,11 @@ export function nextStepText(collab: Collab, role: UserRole) {
     case 'offered':
       return isRestaurant ? 'Waiting for the creator to accept.' : 'Review the menu and terms, then accept or decline.';
     case 'booked':
+      if (collab.rebook_needed) {
+        return isRestaurant
+          ? `Waiting for the creator to pick another day, by ${formatDate(collab.visit_window_end)}.`
+          : `You missed your visit. Pick another day by ${formatDate(collab.visit_window_end)}.`;
+      }
       return isRestaurant
         ? `Confirm the visit on or after ${formatDate(collab.visit_date)}.`
         : `Visit on ${formatDate(collab.visit_date)}.`;

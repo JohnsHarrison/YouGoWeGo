@@ -141,7 +141,32 @@ export function scoreNote(kind: EndKind, reason: string | null, afterRefusal = f
 const EXTRA_LABELS: Record<string, string> = {
   account_deleted: 'The account was deleted',
   comp_changed: 'The restaurant changed the comp',
+  no_show: "They didn't come in",
+  scheduling: "Scheduling didn't work out",
+  closure: 'Restaurant closure or emergency',
+  personal_emergency: 'Personal emergency',
+  comp_unavailable: "The comp items aren't available",
+  came_served: 'I came in and was served',
+  turned_away: 'I came in but was turned away',
+  date_changed: 'The visit date had been changed',
 };
+
+/** Case 13: why both sides would cancel. */
+export const AGREED_CANCEL_REASONS: EndReason[] = [
+  { code: 'scheduling', label: "Scheduling didn't work out" },
+  { code: 'closure', label: 'Restaurant closure or emergency' },
+  { code: 'personal_emergency', label: 'Personal emergency' },
+  { code: 'comp_unavailable', label: "The comp items aren't available" },
+  { code: 'other', label: 'Other' },
+];
+
+/** Case 7: why the creator disputes a no-show. */
+export const NO_SHOW_DISPUTE_REASONS: EndReason[] = [
+  { code: 'came_served', label: 'I came in and was served' },
+  { code: 'turned_away', label: 'I came in but was turned away' },
+  { code: 'date_changed', label: 'The visit date had been changed' },
+  { code: 'other', label: 'Other' },
+];
 
 /** The label for any reason code, from any list. */
 export function endReasonLabel(code: string | null | undefined) {

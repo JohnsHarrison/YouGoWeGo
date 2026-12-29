@@ -8,6 +8,7 @@ import { ChipSelect } from '@/components/chip-select';
 import { CityStateField } from '@/components/city-state-field';
 import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
+import { countWaitingOffers, WaitingOffersPrompt } from '@/components/waiting-offers';
 import { Section } from '@/components/section';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
@@ -107,6 +108,8 @@ function Form({
   });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** Offers still waiting when Accepting offers is turned off (case 17). */
+  const [waiting, setWaiting] = useState(0);
 
   /** Saved straight away once the profile exists, so it takes effect without pressing Save. */
   async function toggleAccepting(on: boolean) {
@@ -124,6 +127,7 @@ function Form({
       setAcceptingNote(
         on ? 'You’re accepting offers again.' : 'Offers paused. Your availability is saved.',
       );
+      setWaiting(on ? 0 : await countWaitingOffers(userId));
     }
   }
 
@@ -342,6 +346,9 @@ function Form({
           />
         </View>
         {acceptingNote ? <Message>{acceptingNote}</Message> : null}
+        {waiting ? (
+          <WaitingOffersPrompt count={waiting} other={false} onDone={() => setWaiting(0)} />
+        ) : null}
         <ThemedText type="smallBold">When are you free?</ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
           {hasHours(weekly)
