@@ -3,7 +3,7 @@
 // fixes the problem straight away (moving the visit, raising the budget) or asks the other
 // side for a change (collab_requests), and the collab keeps going until they answer.
 
-import { router } from 'expo-router';
+import { type Href, router } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -352,7 +352,7 @@ function SuggestDates(props: SuggestionProps) {
         onPress={() =>
           run(async () => {
             await declineWith(props, null);
-            router.push('/profile');
+            router.push('/more/profile' as Href);
           })
         }
       />

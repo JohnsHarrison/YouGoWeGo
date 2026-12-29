@@ -192,7 +192,7 @@ export function RestaurantHome() {
                     <Button
                       label="Set a budget"
                       variant="secondary"
-                      onPress={() => router.push('/profile')}
+                      onPress={() => router.push('/more/profile' as Href)}
                     />
                   </View>
                 </Card>

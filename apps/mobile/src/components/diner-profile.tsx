@@ -5,19 +5,18 @@ import { AvatarPicker } from '@/components/avatar';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { DeleteAccount } from '@/components/delete-account';
-import { FoodLog } from '@/components/food-log';
+import { MoreBack } from '@/components/more-back';
 import { Message } from '@/components/message';
 import { Screen } from '@/components/screen';
 import { Section } from '@/components/section';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { errorMessage, unwrap } from '@/hooks/use-load';
-import { goBack } from '@/lib/navigation';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/auth-provider';
 
-/** A diner's own profile. Private: nobody else sees it (only admins). */
-export default function DinerProfileScreen() {
+/** A diner's own profile (under More). Private: nobody else sees it (only admins). */
+export function DinerProfile() {
   const { session, profile, refreshProfile } = useAuth();
   const userId = session!.user.id;
   const [name, setName] = useState(profile?.display_name ?? '');
@@ -44,10 +43,9 @@ export default function DinerProfileScreen() {
   }
 
   return (
-    <Screen variant="plain" title="Your profile">
-      <Button label="← Back to restaurants" variant="secondary" onPress={() => goBack('/welcome')} />
+    <Screen title="Profile">
+      <MoreBack />
       <AccountWarnings />
-      <FoodLog />
       <Card>
         <ThemedText type="small" themeColor="textSecondary">
           Signed in as

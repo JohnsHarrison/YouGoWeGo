@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { type Href, router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -88,7 +88,7 @@ export default function OffersScreen() {
                   <Button
                     label="Set a monthly budget"
                     variant="secondary"
-                    onPress={() => router.push('/profile')}
+                    onPress={() => router.push('/more/profile' as Href)}
                   />
                 </View>
               ) : (

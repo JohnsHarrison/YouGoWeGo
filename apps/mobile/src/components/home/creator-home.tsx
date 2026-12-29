@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { type Href, router } from 'expo-router';
 
 import { AccountWarnings } from '@/components/account-warnings';
 import { Button } from '@/components/button';
@@ -75,7 +75,7 @@ export function CreatorHome() {
                 <Button
                   label="Go to Accepting offers"
                   variant="secondary"
-                  onPress={() => router.push('/profile')}
+                  onPress={() => router.push('/more/profile' as Href)}
                 />
               </OffersPausedWarning>
             ) : !hoursSet ? (
@@ -83,7 +83,7 @@ export function CreatorHome() {
                 <Button
                   label="Set your availability"
                   variant="secondary"
-                  onPress={() => router.push('/profile')}
+                  onPress={() => router.push('/more/profile' as Href)}
                 />
               </NoHoursWarning>
             ) : null}

@@ -28,7 +28,8 @@ type Mark = 'loved' | 'tried';
  * or "Loved it"; everyone sees how many diners loved a dish, from 3 loves up.
  */
 export function PublicMenu({ restaurantId }: { restaurantId: string }) {
-  const { profile } = useAuth();
+  const { session, profile } = useAuth();
+  const signedIn = Boolean(session);
   const isDiner = profile?.role === 'diner' && profile.approval_status === 'approved';
 
   const { state } = useLoad(async () => {
@@ -42,15 +43,19 @@ export function PublicMenu({ restaurantId }: { restaurantId: string }) {
   if (state.status === 'error') return <Message>{state.message}</Message>;
   if (state.status !== 'ready' || !state.data.dishes.length) return null;
 
-  return <MenuBody restaurantId={restaurantId} initial={state.data} isDiner={isDiner} />;
+  return (
+    <MenuBody restaurantId={restaurantId} initial={state.data} isDiner={isDiner} signedIn={signedIn} />
+  );
 }
 
 function MenuBody({
   restaurantId,
   initial,
   isDiner,
+  signedIn,
 }: {
   restaurantId: string;
+  signedIn: boolean;
   initial: { dishes: PublicDish[]; marks: Record<string, Mark> };
   isDiner: boolean;
 }) {
@@ -93,7 +98,7 @@ function MenuBody({
           Mark what you&apos;ve had. Only you see your marks; dishes show how many diners loved
           them once {MIN_PUBLIC_LOVES} have.
         </ThemedText>
-      ) : (
+      ) : signedIn ? null : (
         <Pressable onPress={() => router.push('/sign-up')}>
           <ThemedText type="small" themeColor="textSecondary">
             Love food? <ThemedText type="linkPrimary">Join as a diner</ThemedText> to keep a

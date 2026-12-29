@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { DeleteAccount } from '@/components/delete-account';
+import { DinerProfile } from '@/components/diner-profile';
+import { MoreBack } from '@/components/more-back';
 import { CreatorProfileForm } from '@/components/creator-profile-form';
 import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
@@ -20,8 +22,11 @@ import { useAuth } from '@/providers/auth-provider';
 export default function ProfileScreen() {
   const { session, profile } = useAuth();
 
+  if (profile?.role === 'diner') return <DinerProfile />;
+
   return (
     <Screen title="Profile">
+      <MoreBack />
       <Card>
         <ThemedText type="small" themeColor="textSecondary">
           Signed in as

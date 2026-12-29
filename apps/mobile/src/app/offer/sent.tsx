@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { type Href, router, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { BudgetBar } from '@/components/budget-bar';
@@ -90,7 +90,7 @@ export default function OfferSentScreen() {
             />
 
             <Button label="View the collab" onPress={() => router.replace(`/collab/${collab.id}`)} />
-            <Button label="Back to Home" variant="secondary" onPress={() => router.replace('/')} />
+            <Button label="Back to Dashboard" variant="secondary" onPress={() => router.replace('/dashboard' as Href)} />
           </>
         )}
       </LoadView>

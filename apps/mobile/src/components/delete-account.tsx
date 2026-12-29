@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { type Href, router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -121,7 +121,7 @@ export function DeleteAccount() {
             label="Finish or cancel these first"
             onPress={() => {
               reset();
-              router.push('/');
+              router.push('/dashboard' as Href);
             }}
           />
           <Button label="Delete anyway" variant="secondary" onPress={() => setDeleteAnyway(true)} />

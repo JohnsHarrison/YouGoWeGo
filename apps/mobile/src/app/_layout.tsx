@@ -61,8 +61,9 @@ function ThemedRoot() {
 /**
  * Which screens exist depends on where the user is:
  * signed out → sign in; profile unfinished or rejected → onboarding;
- * waiting on admin → pending; suspended → suspended; diner → the public pages and their
- * own profile; approved creator or restaurant (or admin) → the app.
+ * waiting on admin → pending; suspended → suspended; approved (diners and admins too) →
+ * the tabs, starting on Explore. Collab, offer, menu and account screens are for creators,
+ * restaurants and admins only.
  */
 function RootStack() {
   const { session, profile, loading } = useAuth();
@@ -77,7 +78,7 @@ function RootStack() {
   const approved = isAdmin || profile?.approval_status === 'approved';
   const pending = !isAdmin && profile?.approval_status === 'pending';
   const suspended = !isAdmin && profile?.approval_status === 'suspended';
-  // Diners are approved straight away and use the public pages, plus their own profile.
+  // Diners are approved straight away; they get Explore, Food log and More, nothing else.
   const diner = approved && profile?.role === 'diner';
   const signedIn = Boolean(session && profile);
   // Signed-out visitors who open a signed-in page land on the public home page. Signed-in
@@ -86,12 +87,8 @@ function RootStack() {
 
   return (
     <Stack screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}>
-      <Stack.Protected guard={!signedIn || diner}>
-        <Stack.Screen name="welcome" options={{ headerShown: false }} />
-        <Stack.Screen name="restaurant/[id]" options={{ headerShown: false }} />
-      </Stack.Protected>
-
       <Stack.Protected guard={!signedIn}>
+        <Stack.Screen name="welcome" options={{ headerShown: false }} />
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
         <Stack.Screen name="sign-up" options={{ headerShown: false }} />
       </Stack.Protected>
@@ -108,12 +105,17 @@ function RootStack() {
         <Stack.Screen name="suspended" options={{ headerShown: false }} />
       </Stack.Protected>
 
-      <Stack.Protected guard={signedIn && diner} redirectTo={toWelcome}>
-        <Stack.Screen name="me" options={{ headerShown: false }} />
+      {/* Every approved account, diners included: Explore and the rest of the tabs. */}
+      <Stack.Protected guard={signedIn && approved} redirectTo={toWelcome}>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      </Stack.Protected>
+
+      {/* Restaurants' public pages: guests and every approved account. */}
+      <Stack.Protected guard={!signedIn || approved}>
+        <Stack.Screen name="restaurant/[id]" options={{ headerShown: false }} />
       </Stack.Protected>
 
       <Stack.Protected guard={signedIn && approved && !diner} redirectTo={toWelcome}>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="collab/[id]" options={{ title: 'Collab' }} />
         <Stack.Screen name="offer/new" options={{ title: 'New offer' }} />
         <Stack.Screen name="offer/sent" options={{ title: 'Offer sent' }} />

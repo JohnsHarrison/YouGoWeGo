@@ -4,6 +4,7 @@ import { Modal, ScrollView, StyleSheet } from 'react-native';
 
 import { Button } from '@/components/button';
 import { LoadView } from '@/components/load-view';
+import { MoreBack } from '@/components/more-back';
 import { Message } from '@/components/message';
 import { Screen } from '@/components/screen';
 import { type ShowcaseEntry, ShowcaseLayout, TagList } from '@/components/showcase-layout';
@@ -104,6 +105,7 @@ export default function ShowcaseScreen() {
 
   return (
     <Screen>
+      <MoreBack />
       <LoadView state={state}>
         {(data) => <ShowcaseProfile {...data} onChanged={reload} />}
       </LoadView>

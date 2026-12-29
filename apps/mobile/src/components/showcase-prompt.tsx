@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { type Href, router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -133,7 +133,7 @@ function Body({
         <Button
           label="Go to Showcase"
           variant="secondary"
-          onPress={() => router.push('/showcase')}
+          onPress={() => router.push('/more/showcase' as Href)}
         />
       </>
     );

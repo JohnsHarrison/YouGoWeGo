@@ -1,8 +1,13 @@
 import { NativeTabs } from 'expo-router/native-tabs';
 
 import { useTheme } from '@/hooks/use-theme';
+import { tabsFor } from '@/lib/tab-bar';
 import { useAuth } from '@/providers/auth-provider';
 
+/**
+ * The app's tab bar. Each account type gets only its own tabs (never more than 5, Android's
+ * limit); tabs it doesn't use are left out rather than hidden.
+ */
 export default function AppTabs() {
   const colors = useTheme();
   const { profile } = useAuth();
@@ -13,30 +18,12 @@ export default function AppTabs() {
       indicatorColor={colors.highlight}
       labelStyle={{ selected: { color: colors.text, fontWeight: 700 } }}
       tintColor={colors.text}>
-      <NativeTabs.Trigger name="index">
-        <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="house" md="home" />
-      </NativeTabs.Trigger>
-
-      <NativeTabs.Trigger name="menus" hidden={profile?.role !== 'restaurant'}>
-        <NativeTabs.Trigger.Label>Menu</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="fork.knife" md="restaurant_menu" />
-      </NativeTabs.Trigger>
-
-      <NativeTabs.Trigger name="offers" hidden={profile?.role !== 'restaurant'}>
-        <NativeTabs.Trigger.Label>Offer builder</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="list.bullet.clipboard" md="assignment" />
-      </NativeTabs.Trigger>
-
-      <NativeTabs.Trigger name="showcase" hidden={profile?.role !== 'restaurant'}>
-        <NativeTabs.Trigger.Label>Showcase</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="play.rectangle.on.rectangle" md="video_library" />
-      </NativeTabs.Trigger>
-
-      <NativeTabs.Trigger name="profile">
-        <NativeTabs.Trigger.Label>Profile</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="person.crop.circle" md="person" />
-      </NativeTabs.Trigger>
+      {tabsFor(profile?.role).map((tab) => (
+        <NativeTabs.Trigger key={tab.name} name={tab.name}>
+          <NativeTabs.Trigger.Label>{tab.label}</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon sf={tab.sf as never} md={tab.md as never} />
+        </NativeTabs.Trigger>
+      ))}
     </NativeTabs>
   );
 }

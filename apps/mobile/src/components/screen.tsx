@@ -8,6 +8,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { usePlain, useTheme } from '@/hooks/use-theme';
+import { useTabBarPlacement, WEB_BOTTOM_BAR_HEIGHT } from '@/lib/tab-bar';
 
 type ScrollViewRef = ComponentRef<typeof ScrollView>;
 
@@ -29,6 +30,7 @@ export function Screen({ title, subtitle, variant = 'tab', children }: ScreenPro
   const scrollRef = useRef<ScrollViewRef>(null);
   const scrollY = useRef(0);
   const keyboardHeight = useAndroidKeyboardAvoidance(scrollRef, scrollY);
+  const placement = useTabBarPlacement();
 
   let paddingTop = insets.top + Spacing.four;
   let paddingBottom = insets.bottom + Spacing.four;
@@ -38,9 +40,13 @@ export function Screen({ title, subtitle, variant = 'tab', children }: ScreenPro
     if (Platform.OS === 'ios') paddingBottom = Spacing.four;
   }
   if (variant === 'tab') {
-    // On web the tab bar floats over the top of the page instead of sitting at the bottom.
-    if (Platform.OS === 'web') paddingTop = Spacing.six + Spacing.four;
-    paddingBottom = insets.bottom + BottomTabInset + Spacing.three;
+    // On wide web screens the tab bar floats over the top of the page; on phone-sized ones
+    // it sits along the bottom.
+    if (placement === 'top') paddingTop = Spacing.six + Spacing.four;
+    paddingBottom =
+      placement === 'bottom'
+        ? insets.bottom + WEB_BOTTOM_BAR_HEIGHT + Spacing.four
+        : insets.bottom + BottomTabInset + Spacing.three;
   }
   // Android: leave room under the content so a field near the bottom can scroll above the keyboard.
   if (keyboardHeight > 0) paddingBottom = Math.max(paddingBottom, keyboardHeight + Spacing.four);

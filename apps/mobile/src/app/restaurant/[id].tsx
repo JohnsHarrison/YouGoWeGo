@@ -68,13 +68,11 @@ export default function PublicRestaurantScreen() {
     <Screen variant="plain">
       <View style={styles.topBar}>
         <Button
-          label="← Back to search"
+          label="← Back"
           variant="secondary"
-          onPress={() => goBack('/welcome' as Href)}
+          onPress={() => goBack((signedIn ? '/' : '/welcome') as Href)}
         />
-        {signedIn ? (
-          <Button label="Your profile" variant="secondary" onPress={() => router.push('/me' as Href)} />
-        ) : (
+        {signedIn ? null : (
           <Button label="Log in / Create account" onPress={() => router.push('/sign-in')} />
         )}
       </View>
