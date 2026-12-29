@@ -73,6 +73,7 @@ const MESSAGES: Record<string, { subject: string; body: string }> = {
   collab_cancelled_by_admin: { subject: 'A collab was cancelled by MeGoWeGo', body: 'MeGoWeGo cancelled one of your collabs. Open the app to see the details.' },
   admin_suggests_agreement: { subject: 'MeGoWeGo suggests cancelling by agreement', body: 'MeGoWeGo suggests you and the other side cancel this collab by agreement. If you both agree, nobody loses points. Open the collab to ask.' },
   collab_dates_fixed: { subject: 'A collab\'s dates were updated', body: 'MeGoWeGo fixed the dates on one of your collabs. Open the app to see the new dates.' },
+  collab_comp_fixed: { subject: 'A collab\'s comp items were updated', body: 'MeGoWeGo corrected the comp items on one of your collabs. Open the app to see what is included now.' },
   collab_expired: { subject: 'A collab was closed as overdue', body: 'The video was not delivered by the deadline, so the collab was closed.' },
 };
 

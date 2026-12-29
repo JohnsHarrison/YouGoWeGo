@@ -9,11 +9,12 @@ import { Section } from '@/components/section';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
-import { errorMessage } from '@/hooks/use-load';
+import { errorMessage, unwrap, useLoad } from '@/hooks/use-load';
 import { useTheme } from '@/hooks/use-theme';
-import { formatDate, todayIso } from '@/lib/collab-status';
+import { formatDate, formatMoney, todayIso } from '@/lib/collab-status';
+import { COMP_LIST_SELECT, type CompListWithCosts, compListTotals } from '@/lib/comp-lists';
 import { ADMIN_CANCEL_REASONS } from '@/lib/end-reasons';
-import { rpc } from '@/lib/supabase';
+import { rpc, supabase } from '@/lib/supabase';
 import type { Collab } from '@/lib/types';
 
 const OPEN = ['offered', 'booked', 'visited', 'delivered', 'revision_requested'];
@@ -21,7 +22,7 @@ const OPEN = ['offered', 'booked', 'visited', 'delivered', 'revision_requested']
 const AGREEMENT_OPEN = ['booked', 'visited', 'revision_requested'];
 
 type Penalty = 'none' | 'creator' | 'restaurant';
-type Step = 'choose' | 'cancel' | 'fix';
+type Step = 'choose' | 'cancel' | 'fix' | 'comp';
 
 /**
  * Case 16: an admin steps in on one open collab. A dispute first offers "suggest cancel by
@@ -144,9 +145,10 @@ export function AdminCollabTools({
             {reason === 'platform_error' && step === 'choose' ? (
               <>
                 <ThemedText type="small" themeColor="textSecondary">
-                  Try this first: fix the collab&apos;s dates so it can carry on.
+                  Try this first: fix the collab&apos;s dates or comp items so it can carry on.
                 </ThemedText>
-                <Button label="Fix the collab" onPress={() => setStep('fix')} />
+                <Button label="Fix the dates" onPress={() => setStep('fix')} />
+                <Button label="Fix the comp items" onPress={() => setStep('comp')} />
                 <Button label="Cancel now instead" variant="secondary" onPress={() => setStep('cancel')} />
               </>
             ) : null}
@@ -203,6 +205,18 @@ export function AdminCollabTools({
               </>
             ) : null}
 
+            {step === 'comp' ? (
+              <FixComp
+                collab={collab}
+                restaurant={restaurant}
+                onFixed={() => {
+                  setDone('Comp items fixed. Both sides were told.');
+                  onDone();
+                }}
+                onCancelInstead={() => setStep('cancel')}
+              />
+            ) : null}
+
             {reason && step === 'cancel' ? (
               <>
                 <ThemedText type="small" themeColor="textSecondary">
@@ -247,6 +261,89 @@ export function AdminCollabTools({
         )}
       </View>
     </Section>
+  );
+}
+
+/**
+ * Swap in one of the restaurant's own comp lists. It applies straight away: it's a
+ * correction, not a swap request, so the creator doesn't review it.
+ */
+function FixComp({
+  collab,
+  restaurant,
+  onFixed,
+  onCancelInstead,
+}: {
+  collab: Collab;
+  restaurant: string;
+  onFixed: () => void;
+  onCancelInstead: () => void;
+}) {
+  const { state } = useLoad(async () => {
+    const lists = unwrap(
+      await supabase
+        .from('comp_menus')
+        .select(COMP_LIST_SELECT)
+        .eq('restaurant_id', collab.restaurant_id)
+        .is('archived_at', null)
+        .order('created_at'),
+    ) as unknown as CompListWithCosts[];
+    return lists.filter((l) => l.id !== collab.comp_menu_id);
+  }, [collab.id]);
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const lists = state.status === 'ready' ? state.data : [];
+  const picked = lists.find((l) => l.id === menuId);
+
+  async function save() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await rpc('admin_fix_comp', { collab: collab.id, menu: menuId });
+      onFixed();
+    } catch (error) {
+      setMessage(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <ThemedText type="small" themeColor="textSecondary">
+        Now: {collab.comp_menu_name} ({formatMoney(collab.comp_total_cents)}). Pick one of
+        {' '}{restaurant}&apos;s comp lists to use instead. It applies straight away, and both
+        sides are told.
+      </ThemedText>
+      {lists.length ? (
+        <ChipSelect
+          options={lists.map((l) => l.name)}
+          selected={picked ? [picked.name] : []}
+          onChange={(next) => {
+            const name = next.find((n) => n !== picked?.name);
+            setMenuId(lists.find((l) => l.name === name)?.id ?? null);
+          }}
+        />
+      ) : state.status === 'ready' ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          {restaurant} has no other comp lists. Ask them to make one, or cancel instead.
+        </ThemedText>
+      ) : null}
+      {picked ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          Comp value: {formatMoney(collab.comp_total_cents)} →{' '}
+          {formatMoney(compListTotals(picked).retail)}
+        </ThemedText>
+      ) : null}
+      {message ? <Message>{message}</Message> : null}
+      <Button
+        label={busy ? 'Saving…' : 'Use this comp list'}
+        disabled={busy || !menuId}
+        onPress={save}
+      />
+      <Button label="Cancel now instead" variant="secondary" onPress={onCancelInstead} />
+    </>
   );
 }
 

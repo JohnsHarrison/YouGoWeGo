@@ -622,7 +622,7 @@ Before deleting, they see their open collabs: "Finish or cancel these first?"
 
 | Choice | Result |
 |---|---|
-| Fix the collab | The admin corrects the dates or comp items, and the collab continues. |
+| Fix the collab | The admin corrects the dates, or swaps in another of the restaurant's comp lists. The fix applies straight away (the creator doesn't review it, because it's a correction), both sides are told, and the collab continues. |
 | Cancel now | The collab ends as above. |
 
 **Reasons with no solution**
@@ -739,6 +739,6 @@ When a restaurant wants to change the dishes in a booked collab (case 5 reason 2
 1. Reasons, notes, safety messages and admin reviews for cases 1, 2, 4, 5, 8 and 11, the grey and red tracker colors, and removing the auto-approval penalty (case 12).
 2. Suggested solutions: moving the visit, asking for or proposing new dates, asking for more time, filming again, swapping comp items with the creator review (Part 4), give one more chance, edit and resend, the offer replies in case 1 (including turning off Accepting offers), the inline budget field (cases 2 and 5), deliver what I can, and the hours, dish and allergy warnings (cases 6 and 18). A refused request sends any later ending to the admins.
 3. Cancel by agreement (case 13, and its options in cases 4, 5, 8 and 10), giving a creator another day after a missed visit, the no-show note and disputes (case 7), and declining waiting offers (cases 1 and 17).
-4. Reminders, sent once each by an hourly job: the offer runs out in 2 days (case 3), the video is due tomorrow or overdue (case 9), and the review is due in 2 days and in 1 day (case 12). The same job closes offers nobody answered (case 3: grey, no penalty). Admin account tools (case 15): warn, suspend (a suspended screen; open collabs end red as "Cancelled by MeGoWeGo" with no penalty to the other side), unsuspend, and turning off a creator's Accepting offers at their request (restaurants get a hint instead). Admin collab tools (case 16): cancel one collab and pick the penalty, suggest cancelling by agreement for a dispute, or fix the dates after a platform error. The "Finish or cancel these first?" step before deleting an account (case 14).
+4. Reminders, sent once each by an hourly job: the offer runs out in 2 days (case 3), the video is due tomorrow or overdue (case 9), and the review is due in 2 days and in 1 day (case 12). The same job closes offers nobody answered (case 3: grey, no penalty). Admin account tools (case 15): warn, suspend (a suspended screen; open collabs end red as "Cancelled by MeGoWeGo" with no penalty to the other side), unsuspend, and turning off a creator's Accepting offers at their request (restaurants get a hint instead). Admin collab tools (case 16): cancel one collab and pick the penalty, suggest cancelling by agreement for a dispute, or fix the dates or comp items after a platform error. The "Finish or cancel these first?" step before deleting an account (case 14).
 
 Every case in this plan is now built.
