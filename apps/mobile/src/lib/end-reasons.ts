@@ -1,4 +1,4 @@
-// Why a collab ended (migration 0044, docs/collab-endings.md). The codes match
+// Why a collab ended (migration 0044, docs/megowego-guide/collab-endings.md). The codes match
 // public.end_reason_ok in the database.
 
 import type { Collab } from '@/lib/types';

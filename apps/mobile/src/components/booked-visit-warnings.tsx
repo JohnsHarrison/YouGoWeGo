@@ -1,5 +1,5 @@
 // Warnings when a restaurant's change affects visits it has already booked
-// (docs/collab-endings.md, cases 6 and 18): new opening hours that close a booked day, or
+// (docs/megowego-guide/collab-endings.md, cases 6 and 18): new opening hours that close a booked day, or
 // a menu dish that's in a booked comp. Each visit gets its own choices.
 
 import { router } from 'expo-router';

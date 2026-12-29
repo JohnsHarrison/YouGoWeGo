@@ -1,4 +1,4 @@
-// Requests for a change on a collab (migration 0045, docs/collab-endings.md Parts 2–4):
+// Requests for a change on a collab (migration 0045, docs/megowego-guide/collab-endings.md Parts 2–4):
 // the other side answers; the asker can take it back, and after a refusal chooses to keep
 // going on the original terms or end the collab (then admins decide any penalty).
 

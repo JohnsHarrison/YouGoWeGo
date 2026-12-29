@@ -1,4 +1,4 @@
-// Declining every waiting offer at once (docs/collab-endings.md cases 1 and 17,
+// Declining every waiting offer at once (docs/megowego-guide/collab-endings.md cases 1 and 17,
 // migration 0046).
 
 import { useState } from 'react';

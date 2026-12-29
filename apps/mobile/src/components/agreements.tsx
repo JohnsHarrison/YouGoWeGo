@@ -1,4 +1,4 @@
-// Stage 3 of how collabs end (docs/collab-endings.md, migration 0046): cancelling by
+// Stage 3 of how collabs end (docs/megowego-guide/collab-endings.md, migration 0046): cancelling by
 // agreement (case 13) and the missed-visit steps (case 7).
 
 import { useState } from 'react';

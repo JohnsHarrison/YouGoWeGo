@@ -57,7 +57,7 @@ const COPY: Record<EndKind, { open: string; title: string; confirm: string; opti
   };
 
 /**
- * Ends a collab with a reason (docs/collab-endings.md). Shows a button first; tapping it
+ * Ends a collab with a reason (docs/megowego-guide/collab-endings.md). Shows a button first; tapping it
  * opens the reasons, the note (required for Other and safety reasons) and what it does
  * to the trust score. `inline` skips the button and shows the form straight away. Reasons
  * with a suggested solution show it first (components/suggestions.tsx).

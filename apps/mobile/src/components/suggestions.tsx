@@ -1,5 +1,5 @@
 // "Try this instead": the suggested solutions shown when someone picks a reason to end a
-// collab (docs/collab-endings.md, Part 2 and Part 3; migration 0045). Each choice either
+// collab (docs/megowego-guide/collab-endings.md, Part 2 and Part 3; migration 0045). Each choice either
 // fixes the problem straight away (moving the visit, raising the budget) or asks the other
 // side for a change (collab_requests), and the collab keeps going until they answer.
 
