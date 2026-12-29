@@ -9,6 +9,7 @@ import { Message } from '@/components/message';
 import { hasHours, NoHoursWarning } from '@/components/no-hours-warning';
 import { RestaurantProfileForm } from '@/components/restaurant-profile-form';
 import { Screen } from '@/components/screen';
+import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { errorMessage, unwrap } from '@/hooks/use-load';
 import type { WeeklyAvailability } from '@/lib/availability';
@@ -29,6 +30,8 @@ function RoleStep() {
   const picked = session?.user.user_metadata?.role;
   const signUpRole: UserRole | null =
     picked === 'creator' || picked === 'restaurant' ? picked : null;
+  // Diners give their name first, so they aren't set up automatically.
+  const [diner, setDiner] = useState(picked === 'diner');
 
   const save = useCallback(
     async (role: UserRole) => {
@@ -46,6 +49,8 @@ function RoleStep() {
     if (!signUpRole) return;
     save(signUpRole).catch((error) => setMessage(errorMessage(error)));
   }, [signUpRole, save]);
+
+  if (diner) return <DinerStep onBack={() => setDiner(false)} />;
 
   if (signUpRole && !message) {
     return (
@@ -73,9 +78,56 @@ function RoleStep() {
         </ThemedText>
         <Button label="Join as a restaurant" onPress={() => choose('restaurant')} />
       </Card>
+      <Card>
+        <ThemedText type="smallBold">I love food</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">
+          Find restaurants near you, and keep a private log of the dishes you tried and loved.
+        </ThemedText>
+        <Button label="Join as a diner" onPress={() => setDiner(true)} />
+      </Card>
       {message ? <Message>{message}</Message> : null}
       <Button label="Sign out" variant="secondary" onPress={() => supabase.auth.signOut()} />
       <DeleteAccount />
+    </Screen>
+  );
+}
+
+/** A diner only needs a name: there's no review, so they're in straight away. */
+function DinerStep({ onBack }: { onBack: () => void }) {
+  const { refreshProfile } = useAuth();
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function save() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await rpc('become_diner', { name: name.trim() });
+      await refreshProfile();
+    } catch (error) {
+      setMessage(errorMessage(error));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Screen variant="plain" title="Welcome" subtitle="What should we call you?">
+      <TextField
+        label="Your name"
+        placeholder="First name or nickname"
+        value={name}
+        onChangeText={setName}
+        maxLength={60}
+        autoComplete="given-name"
+      />
+      <ThemedText type="small" themeColor="textSecondary">
+        Your profile is private. Restaurants, creators and other diners never see it. You can add
+        a photo later in your profile.
+      </ThemedText>
+      {message ? <Message>{message}</Message> : null}
+      <Button label={busy ? 'Saving…' : 'Start exploring'} disabled={busy || !name.trim()} onPress={save} />
+      <Button label="I'm a creator or restaurant instead" variant="secondary" disabled={busy} onPress={onBack} />
     </Screen>
   );
 }

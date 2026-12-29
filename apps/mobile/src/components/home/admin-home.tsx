@@ -6,6 +6,7 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ChipSelect } from '@/components/chip-select';
 import { CollabCard } from '@/components/collab-card';
+import { AdminDiners } from '@/components/home/admin-diners';
 import { LoadView } from '@/components/load-view';
 import { Message } from '@/components/message';
 import { Screen } from '@/components/screen';
@@ -174,6 +175,8 @@ export function AdminHome() {
                   ))}
                 </Section>
               ) : null}
+
+              <AdminDiners />
 
               <PairForm
                 restaurants={approved.filter((a) => a.role === 'restaurant')}

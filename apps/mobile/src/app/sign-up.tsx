@@ -10,9 +10,9 @@ import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 
-type SignUpRole = 'creator' | 'restaurant';
+type SignUpRole = 'creator' | 'restaurant' | 'diner';
 
-/** Create an account: pick creator or restaurant first, then email and password. */
+/** Create an account: pick creator, restaurant or diner first, then email and password. */
 export default function SignUpScreen() {
   const [role, setRole] = useState<SignUpRole | null>(null);
 
@@ -47,6 +47,13 @@ export default function SignUpScreen() {
               fit your vibe.
             </ThemedText>
             <Button label="Join as a restaurant" onPress={() => setRole('restaurant')} />
+          </Card>
+          <Card>
+            <ThemedText type="smallBold">I love food</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              Find restaurants near you, and keep a private log of the dishes you tried and loved.
+            </ThemedText>
+            <Button label="Join as a diner" onPress={() => setRole('diner')} />
           </Card>
         </>
       )}
@@ -90,7 +97,7 @@ function AccountForm({ role, onChangeRole }: { role: SignUpRole; onChangeRole: (
     <>
       <Card>
         <ThemedText type="smallBold">
-          Joining as {role === 'creator' ? 'a creator' : 'a restaurant'}
+          Joining as {role === 'creator' ? 'a creator' : role === 'restaurant' ? 'a restaurant' : 'a diner'}
         </ThemedText>
         <Button label="Change" variant="secondary" onPress={onChangeRole} />
       </Card>

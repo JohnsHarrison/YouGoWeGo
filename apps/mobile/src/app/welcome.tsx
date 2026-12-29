@@ -22,6 +22,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { type BrowseRestaurant, guestMatch, searchScore, tagOptions } from '@/lib/browse';
 import { CUISINES, VIBE_TAGS } from '@/lib/options';
 import { rpc } from '@/lib/supabase';
+import { useAuth } from '@/providers/auth-provider';
 
 /** Wide enough to put the search bar on the same row as the logo and sign-in. */
 const WIDE = 760;
@@ -45,6 +46,9 @@ function Home({ restaurants }: { restaurants: BrowseRestaurant[] }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  // Diners use this page signed in; everyone else here is a guest.
+  const { session, profile } = useAuth();
+  const signedIn = Boolean(session && profile);
   const wide = width >= WIDE;
 
   const [search, setSearch] = useState('');
@@ -122,13 +126,13 @@ function Home({ restaurants }: { restaurants: BrowseRestaurant[] }) {
           {wide ? <View style={styles.flex}>{searchBar}</View> : <View style={styles.flex} />}
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.push('/sign-in')}
+            onPress={() => router.push((signedIn ? '/me' : '/sign-in') as Href)}
             style={({ pressed }) => [styles.signIn, pressed && styles.pressed]}>
             <ThemedText type="small" style={{ color: theme.background, opacity: 0.8 }}>
-              Hello, sign in
+              {signedIn ? `Hello, ${profile?.display_name ?? 'there'}` : 'Hello, sign in'}
             </ThemedText>
             <ThemedText type="smallBold" style={{ color: theme.background }}>
-              Log in / Create account
+              {signedIn ? 'Your profile' : 'Log in / Create account'}
             </ThemedText>
           </Pressable>
           <PalettePicker style={{ alignSelf: 'center' }} />

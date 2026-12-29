@@ -40,6 +40,7 @@ export function DeleteAccount() {
   if (!session || profile?.role === 'admin') return null;
   const userId = session.user.id;
   const isRestaurant = profile?.role === 'restaurant';
+  const isDiner = profile?.role === 'diner';
 
   async function start() {
     setOpen(true);
@@ -130,6 +131,12 @@ export function DeleteAccount() {
           <ThemedText type="small">
             This can&apos;t be undone. Deleting your account:
           </ThemedText>
+          {isDiner ? (
+          <ThemedText type="small" themeColor="textSecondary">
+            • Removes your name, email, photo and the dishes you marked as tried or loved, and
+            signs you out everywhere.{'\n'}• Your loves are taken off every dish&apos;s count.
+          </ThemedText>
+          ) : (
           <ThemedText type="small" themeColor="textSecondary">
             • Cancels every collab that&apos;s still open, including pending offers, booked
             visits and videos being made or reviewed. The other side is told.{'\n'}• Removes your
@@ -141,6 +148,7 @@ export function DeleteAccount() {
               ? 'Your Showcase is taken down.'
               : 'Your name is taken off any Showcase videos.'}
           </ThemedText>
+          )}
           <TextField
             label={`Type ${CONFIRM_WORD} to confirm`}
             autoCapitalize="characters"

@@ -20,6 +20,7 @@ import { cleanTags } from '@/lib/showcase';
 import { rpc, supabase } from '@/lib/supabase';
 import type { CompItemSnapshot } from '@/lib/types';
 import { VIDEO_BUCKET } from '@/lib/video-common';
+import { useAuth } from '@/providers/auth-provider';
 
 type PublicVideo = {
   collab_id: string;
@@ -41,6 +42,9 @@ type PublicVideo = {
 /** A restaurant's Showcase as guests see it (migration 0029): watch only, no sign-in needed. */
 export default function PublicRestaurantScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  // Diners see this page signed in (everyone else here is a guest).
+  const { session } = useAuth();
+  const signedIn = Boolean(session);
 
   const { state } = useLoad(async () => {
     const [restaurants, videos] = await Promise.all([
@@ -67,7 +71,11 @@ export default function PublicRestaurantScreen() {
           variant="secondary"
           onPress={() => goBack('/welcome' as Href)}
         />
-        <Button label="Log in / Create account" onPress={() => router.push('/sign-in')} />
+        {signedIn ? (
+          <Button label="Your profile" variant="secondary" onPress={() => router.push('/me' as Href)} />
+        ) : (
+          <Button label="Log in / Create account" onPress={() => router.push('/sign-in')} />
+        )}
       </View>
       <LoadView state={state}>
         {({ restaurant, videos, urls }) =>
@@ -92,6 +100,7 @@ function PublicShowcase({
   urls: Record<string, string>;
 }) {
   const [open, setOpen] = useState<PublicVideo | null>(null);
+  const { session } = useAuth();
 
   const entries: ShowcaseEntry[] = videos.map((v) => ({
     id: v.collab_id,
@@ -133,6 +142,7 @@ function PublicShowcase({
         onOpen={(entry) => setOpen(videos.find((v) => v.collab_id === entry.id) ?? null)}
       />
 
+      {session ? null : (
       <Card>
         <ThemedText type="smallBold">Are you a creator?</ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
@@ -140,6 +150,7 @@ function PublicShowcase({
         </ThemedText>
         <Button label="Create an account" onPress={() => router.push('/sign-up')} />
       </Card>
+      )}
 
       {open ? (
         <GuestVideo

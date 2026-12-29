@@ -75,7 +75,7 @@ export function AdminAccountTools({
     return { rows, names };
   }, [userId]);
 
-  if (role !== 'creator' && role !== 'restaurant') return null;
+  if (role !== 'creator' && role !== 'restaurant' && role !== 'diner') return null;
   const suspended = status === 'suspended';
 
   async function act(name: string, args: Record<string, unknown>) {
@@ -201,6 +201,13 @@ export function AdminAccountTools({
                   />
                 ) : null}
               </>
+            ) : null}
+
+            {reason === 'user_request' && role === 'diner' ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                Diners can delete their own account in their profile. Suspend only if they want
+                to keep it but stop using it.
+              </ThemedText>
             ) : null}
 
             {reason === 'user_request' && role === 'restaurant' ? (

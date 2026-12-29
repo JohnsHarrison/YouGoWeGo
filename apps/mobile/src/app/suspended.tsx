@@ -11,7 +11,8 @@ import { useAuth } from '@/providers/auth-provider';
 
 /** Case 15: a suspended account can still sign in, but only sees why. */
 export default function SuspendedScreen() {
-  const { session, refreshProfile } = useAuth();
+  const { session, profile, refreshProfile } = useAuth();
+  const isDiner = profile?.role === 'diner';
   const userId = session?.user.id;
 
   const { state } = useLoad(async () => {
@@ -36,8 +37,9 @@ export default function SuspendedScreen() {
       <Card>
         <ThemedText type="small" themeColor="textSecondary">
           {latest ? `Suspended on ${formatDate(latest.created_at)}. ` : ''}
-          While it&apos;s suspended, restaurants, creators and guests can&apos;t see your profile,
-          and you can&apos;t send or accept offers. Your open collabs were cancelled.
+          {isDiner
+            ? 'While it’s suspended, you can’t mark dishes, and your loves don’t count toward any dish.'
+            : 'While it’s suspended, restaurants, creators and guests can’t see your profile, and you can’t send or accept offers. Your open collabs were cancelled.'}
         </ThemedText>
         {reason ? <ThemedText type="smallBold">Reason: {reason}</ThemedText> : null}
         {latest?.message ? <ThemedText type="small">{latest.message}</ThemedText> : null}

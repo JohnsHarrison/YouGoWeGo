@@ -2,7 +2,7 @@ import type { WeeklyAvailability } from '@/lib/availability';
 
 // Row shapes for the tables the app reads. Mirrors supabase/migrations/0001_init.sql.
 
-export type UserRole = 'creator' | 'restaurant' | 'admin';
+export type UserRole = 'creator' | 'restaurant' | 'admin' | 'diner';
 export type ApprovalStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'suspended';
 
 export type CollabStatus =

@@ -88,6 +88,8 @@ export default function AccountScreen() {
             <View style={styles.header}>
               {data.profile.role === 'creator' || data.profile.role === 'restaurant' ? (
                 <Avatar info={data.profile} kind={data.profile.role} size={72} />
+              ) : data.profile.role === 'diner' ? (
+                <Avatar info={data.profile} kind="creator" size={72} />
               ) : null}
               <ThemedText type="subtitle" style={styles.headerName}>
                 {data.profile.display_name ?? 'Unnamed'}
@@ -117,7 +119,14 @@ export default function AccountScreen() {
               </Section>
             ) : null}
 
-            {isAdmin ? (
+            {isAdmin && data.profile.role === 'diner' ? (
+              <Card>
+                <ThemedText type="small" themeColor="textSecondary">
+                  Diner account. Diners need no approval, and their profile is private.
+                </ThemedText>
+              </Card>
+            ) : null}
+            {isAdmin && data.profile.role !== 'diner' ? (
               <ReviewHistory status={data.profile.approval_status} reviews={data.reviews} />
             ) : null}
             {isAdmin && data.profile.approval_status === 'pending' ? (
