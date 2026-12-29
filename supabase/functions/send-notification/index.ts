@@ -52,6 +52,10 @@ const MESSAGES: Record<string, { subject: string; body: string }> = {
   review_needed: { subject: 'A collab ending needs a decision', body: 'A collab was cancelled, withdrawn or closed. Open it to decide whether anyone loses trust score.' },
   safety_report: { subject: 'Urgent: safety report', body: 'Someone ended a collab with a safety concern. Open the collab to read the report.' },
   review_ruled: { subject: 'An admin reviewed your collab', body: 'An admin decided whether ending this collab affects anyone\'s trust score. Open the app to see the decision.' },
+  change_requested: { subject: 'A change was requested on your collab', body: 'The other side asked for a change, such as new dates, more time or a different comp. Open the app to accept or say no.' },
+  request_accepted: { subject: 'Your request was accepted', body: 'The other side accepted the change you asked for. Open the app to see the updated collab.' },
+  request_declined: { subject: 'Your request was declined', body: 'The other side said no to the change you asked for. The collab carries on as agreed. Open the app to keep going or end it.' },
+  allergy_updated: { subject: 'Allergy details changed on your offer', body: 'The restaurant updated the ingredients or allergy details of a dish in your comp. Open the app to see the new details.' },
   collab_expired: { subject: 'A collab was closed as overdue', body: 'The video was not delivered by the deadline, so the collab was closed.' },
 };
 

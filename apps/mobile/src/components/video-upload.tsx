@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Message } from '@/components/message';
+import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { LocalVideoPreview } from '@/components/video-preview';
 import { errorMessage } from '@/hooks/use-load';
@@ -21,17 +22,21 @@ function formatSize(bytes: number | null) {
 /**
  * Pick the final video and upload it, original quality, then mark it delivered.
  * With `replacing`, the new file takes the place of the video already delivered (allowed
- * until the restaurant reviews it) and the old file is deleted.
+ * until the restaurant reviews it) and the old file is deleted. With `withNote`, the creator
+ * adds a note for the restaurant, e.g. what they couldn't change ("Deliver what I can").
  */
 export function VideoUpload({
   collabId,
   onDelivered,
   replacing = false,
+  withNote = false,
 }: {
   collabId: string;
   onDelivered: () => void;
   replacing?: boolean;
+  withNote?: boolean;
 }) {
+  const [note, setNote] = useState('');
   const [video, setVideo] = useState<PickedVideo | null>(null);
   // The disclosure reminder was already acknowledged on the first delivery.
   const [disclosed, setDisclosed] = useState(replacing);
@@ -86,7 +91,7 @@ export function VideoUpload({
         // so a failure here isn't shown to the creator.
         if (oldPath) await supabase.storage.from(VIDEO_BUCKET).remove([oldPath]);
       } else {
-        await rpc('submit_video', args);
+        await rpc('submit_video', withNote ? { ...args, note: note.trim() || null } : args);
       }
       setVideo(null);
       setProgress(null);
@@ -145,6 +150,17 @@ export function VideoUpload({
             onPress={() => setDisclosed((d) => !d)}
           />
         </>
+      ) : null}
+
+      {withNote && !replacing ? (
+        <TextField
+          label="Note for the restaurant"
+          placeholder="What you couldn't change, and why"
+          multiline
+          maxLength={1000}
+          value={note}
+          onChangeText={setNote}
+        />
       ) : null}
 
       {uploading ? (

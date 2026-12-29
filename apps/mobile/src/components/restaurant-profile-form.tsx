@@ -4,6 +4,12 @@ import { StyleSheet, View } from 'react-native';
 import { AddressField } from '@/components/address-field';
 import { CityStateField } from '@/components/city-state-field';
 import { AvatarPicker } from '@/components/avatar';
+import {
+  type BookedVisit,
+  BookedVisitWarnings,
+  findClosedDayVisits,
+  visitDay,
+} from '@/components/booked-visit-warnings';
 import { Button } from '@/components/button';
 import { ChipSelect } from '@/components/chip-select';
 import { LoadView } from '@/components/load-view';
@@ -90,6 +96,8 @@ function Form({
   const [hours, setHours] = useState<WeeklyAvailability>(initial?.hours ?? {});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** Booked visits on a day the new hours close (case 6), to decide about after saving. */
+  const [closedVisits, setClosedVisits] = useState<BookedVisit[]>([]);
 
   async function save() {
     setBusy(true);
@@ -137,6 +145,12 @@ function Form({
         await supabase.from('profiles').update({ display_name: name.trim() }).eq('id', userId),
       );
       setMessage('Saved.');
+      // A warning that can't load shouldn't undo a good save.
+      const affected = await findClosedDayVisits(userId, hours).catch(() => []);
+      if (affected.length) {
+        setClosedVisits(affected);
+        return;
+      }
       onSaved?.();
     } catch (error) {
       setMessage(errorMessage(error));
@@ -229,7 +243,25 @@ function Form({
       </Section>
 
       {message ? <Message>{message}</Message> : null}
-      <Button label={busy ? 'Saving…' : 'Save profile'} disabled={busy} onPress={save} />
+      {closedVisits.length ? (
+        <BookedVisitWarnings
+          visits={closedVisits}
+          describe={(v) =>
+            `${v.creatorName}'s visit on ${visitDay(v)} is now on a day you're closed.`
+          }
+          choices={[
+            { label: 'Propose new visit dates', primary: true, open: { end: 'closed_that_day' } },
+            { label: 'Keep the visit' },
+            { label: 'Cancel the visit', open: { end: 'closed_that_day' } },
+          ]}
+          onDone={() => {
+            setClosedVisits([]);
+            onSaved?.();
+          }}
+        />
+      ) : (
+        <Button label={busy ? 'Saving…' : 'Save profile'} disabled={busy} onPress={save} />
+      )}
     </View>
   );
 }

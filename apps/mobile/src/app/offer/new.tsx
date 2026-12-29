@@ -28,17 +28,40 @@ import {
 } from '@/lib/comp-lists';
 import { loadNames } from '@/lib/queries';
 import { rpc, RpcError, supabase } from '@/lib/supabase';
-import type { ContentTerms, Pair } from '@/lib/types';
+import type { Collab, ContentTerms, Pair } from '@/lib/types';
+
+/** The earlier offer this one starts from: one being replaced, or one the creator declined. */
+type SourceOffer = Pick<
+  Collab,
+  | 'id'
+  | 'status'
+  | 'comp_menu_id'
+  | 'visit_window_start'
+  | 'visit_window_end'
+  | 'delivery_deadline'
+  | 'collab_terms'
+  | 'decline_reply'
+  | 'close_reason'
+>;
 
 /** Same limit as the database (migration 0019). */
 const COLLAB_TERMS_MAX = 2000;
 
-/** Restaurant sends a Tier 1 offer (PRD 5.5): comp list, visit window, deadline, terms. */
+/**
+ * Restaurant sends a Tier 1 offer (PRD 5.5): comp list, visit window, deadline, terms.
+ * `replace` is an open offer this one replaces ("Edit and resend", migration 0045); `from`
+ * is a declined offer whose reply it answers. Either fills the form in from that offer.
+ */
 export default function NewOfferScreen() {
-  const { creator: creatorId } = useLocalSearchParams<{ creator: string }>();
+  const {
+    creator: creatorId,
+    replace,
+    from,
+  } = useLocalSearchParams<{ creator: string; replace?: string; from?: string }>();
+  const sourceId = replace ?? from ?? null;
 
   const { state } = useLoad(async () => {
-    const [pair, menus, terms, lastTerms, budget] = await Promise.all([
+    const [pair, menus, terms, lastTerms, budget, source] = await Promise.all([
       // Set if an admin paired them or they've worked together; otherwise none yet.
       supabase.from('pairs').select('*').eq('creator_id', creatorId).maybeSingle(),
       // Comp lists with each dish's cost (only this restaurant can read costs).
@@ -62,6 +85,15 @@ export default function NewOfferScreen() {
         .limit(1)
         .maybeSingle(),
       loadBudget(),
+      sourceId
+        ? supabase
+            .from('collabs')
+            .select(
+              'id, status, comp_menu_id, visit_window_start, visit_window_end, delivery_deadline, collab_terms, decline_reply, close_reason',
+            )
+            .eq('id', sourceId)
+            .maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
     ]);
     const names = await loadNames([creatorId]);
     return {
@@ -72,8 +104,10 @@ export default function NewOfferScreen() {
       budget,
       terms: unwrap(terms) as ContentTerms,
       lastCollabTerms: (unwrap(lastTerms) as { collab_terms: string } | null)?.collab_terms ?? '',
+      source: unwrap(source) as SourceOffer | null,
+      replacing: !!replace,
     };
-  }, [creatorId]);
+  }, [creatorId, sourceId]);
 
   return (
     <Screen variant="stack">
@@ -90,6 +124,8 @@ function OfferForm({
   budget,
   terms,
   lastCollabTerms,
+  source,
+  replacing,
 }: {
   creatorId: string;
   pair: Pair | null;
@@ -98,17 +134,40 @@ function OfferForm({
   budget: Budget;
   terms: ContentTerms;
   lastCollabTerms: string;
+  source: SourceOffer | null;
+  replacing: boolean;
 }) {
   const theme = useTheme();
-  const [collabTerms, setCollabTerms] = useState(lastCollabTerms);
+  const [collabTerms, setCollabTerms] = useState(source?.collab_terms ?? lastCollabTerms);
   /** Set when the offer would go over budget: the warning to confirm before sending. */
   const [overBudget, setOverBudget] = useState<string | null>(null);
   const today = todayIso();
-  const [menuId, setMenuId] = useState<string | null>(menus.length === 1 ? menus[0].id : null);
-  // All three dates come from calendars, as YYYY-MM-DD.
-  const [windowStart, setWindowStart] = useState<string | null>(today);
-  const [windowEnd, setWindowEnd] = useState<string | null>(addDays(today, 14));
-  const [deadline, setDeadline] = useState<string | null>(addDays(today, 21));
+  const [menuId, setMenuId] = useState<string | null>(
+    source?.comp_menu_id && menus.some((m) => m.id === source.comp_menu_id)
+      ? source.comp_menu_id
+      : menus.length === 1
+        ? menus[0].id
+        : null,
+  );
+  // All three dates come from calendars, as YYYY-MM-DD. They start from the earlier offer's
+  // (or the dates the creator said they're free), if those haven't passed.
+  const startDates = (() => {
+    const reply = source?.decline_reply;
+    if (reply?.type === 'dates' && reply.start >= today) {
+      return { start: reply.start, end: reply.end, due: addDays(reply.end, 7) };
+    }
+    if (source && source.visit_window_start >= today) {
+      return {
+        start: source.visit_window_start,
+        end: source.visit_window_end,
+        due: source.delivery_deadline,
+      };
+    }
+    return { start: today, end: addDays(today, 14), due: addDays(today, 21) };
+  })();
+  const [windowStart, setWindowStart] = useState<string | null>(startDates.start);
+  const [windowEnd, setWindowEnd] = useState<string | null>(startDates.end);
+  const [deadline, setDeadline] = useState<string | null>(startDates.due);
 
   // The video is due after the visit window: the window's days can't be picked as the
   // due date, and if the window now reaches the due date, the due date moves out a week.
@@ -184,6 +243,7 @@ function OfferForm({
         accepted_terms_version: terms.version,
         collab_terms: collabTerms.trim() || null,
         over_budget_ok: overBudgetOk,
+        replaces: replacing && source?.status === 'offered' ? source.id : null,
       });
       router.replace({ pathname: '/offer/sent', params: { collab: String(collabId) } });
     } catch (error) {
@@ -199,6 +259,32 @@ function OfferForm({
   return (
     <>
       <ThemedText type="subtitle">Offer for {creatorName}</ThemedText>
+      {replacing && source ? (
+        <Card>
+          <ThemedText type="small">
+            {source.status === 'offered'
+              ? 'This is filled in from your open offer. When you send it, the old offer is withdrawn and this one replaces it.'
+              : 'The offer you were editing is no longer open, so this will be a brand-new offer.'}
+          </ThemedText>
+        </Card>
+      ) : null}
+      {!replacing && source?.decline_reply ? (
+        <Card>
+          <ThemedText type="smallBold">What {creatorName} asked for</ThemedText>
+          <ThemedText type="small">
+            {source.decline_reply.type === 'dishes'
+              ? `They'd rather feature: ${source.decline_reply.dishes.join(', ')}. Make a comp list with those dishes below.`
+              : source.decline_reply.type === 'dates'
+                ? `They're free ${formatDate(source.decline_reply.start)} – ${formatDate(source.decline_reply.end)}. The visit window starts there.`
+                : source.decline_reply.type === 'bigger_comp'
+                  ? 'A bigger comp.'
+                  : 'Different terms.'}
+          </ThemedText>
+          {source.close_reason ? (
+            <ThemedText type="small">Their note: “{source.close_reason}”</ThemedText>
+          ) : null}
+        </Card>
+      ) : null}
 
       <Section title="What you'll comp">
         <ChipSelect

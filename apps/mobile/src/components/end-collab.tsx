@@ -5,11 +5,13 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ChipSelect } from '@/components/chip-select';
 import { Message } from '@/components/message';
+import { endAnywayLabel, hasSuggestion, Suggestions } from '@/components/suggestions';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { errorMessage } from '@/hooks/use-load';
 import { useTheme } from '@/hooks/use-theme';
+import type { WeeklyAvailability } from '@/lib/availability';
 import {
   type EndKind,
   isSafetyReason,
@@ -56,7 +58,8 @@ const COPY: Record<EndKind, { open: string; title: string; confirm: string; opti
 /**
  * Ends a collab with a reason (docs/collab-endings.md). Shows a button first; tapping it
  * opens the reasons, the note (required for Other and safety reasons) and what it does
- * to the trust score. `inline` skips the button and shows the form straight away.
+ * to the trust score. `inline` skips the button and shows the form straight away. Reasons
+ * with a suggested solution show it first (components/suggestions.tsx).
  */
 export function EndCollab({
   collab,
@@ -64,6 +67,11 @@ export function EndCollab({
   onEnded,
   inline = false,
   extraWarning,
+  restaurantHours = {},
+  afterRefusal = false,
+  initialReason = null,
+  initialNote = '',
+  startOpen = false,
 }: {
   collab: Collab;
   kind: EndKind;
@@ -71,13 +79,23 @@ export function EndCollab({
   inline?: boolean;
   /** Shown above the score note, e.g. that closing removes access to the video. */
   extraWarning?: string;
+  /** The restaurant's hours, so date pickers grey out closed days. */
+  restaurantHours?: WeeklyAvailability;
+  /** The other side refused this person's request: admins decide any penalty. */
+  afterRefusal?: boolean;
+  /** Open with this reason already picked (e.g. from a menu or hours warning). */
+  initialReason?: string | null;
+  initialNote?: string;
+  startOpen?: boolean;
 }) {
   const theme = useTheme();
   const copy = COPY[kind];
   const reasons = reasonsFor(kind, collab);
-  const [open, setOpen] = useState(inline);
-  const [reason, setReason] = useState<string | null>(null);
-  const [note, setNote] = useState('');
+  const [open, setOpen] = useState(inline || startOpen);
+  const [reason, setReason] = useState<string | null>(
+    reasons.some((r) => r.code === initialReason) ? initialReason : null,
+  );
+  const [note, setNote] = useState(initialNote);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -90,6 +108,14 @@ export function EndCollab({
   const label = (code: string | null) => reasons.find((r) => r.code === code)?.label;
   const safety = isSafetyReason(reason);
   const needsNote = noteRequired(reason);
+  function reset() {
+    setOpen(inline);
+    setReason(null);
+    setNote('');
+    setMessage(null);
+  }
+  // After a refusal, the suggestions were already tried.
+  const suggested = !afterRefusal && hasSuggestion(kind, reason, collab);
   const canSubmit =
     !busy && (copy.optional || reason !== null) && (!needsNote || note.trim().length > 0);
 
@@ -143,28 +169,36 @@ export function EndCollab({
         value={note}
         onChangeText={setNote}
       />
+      {suggested ? (
+      <Suggestions
+        collab={collab}
+        kind={kind}
+        reason={reason}
+        note={note}
+        restaurantHours={restaurantHours}
+        onDone={onEnded}
+        onClose={reset}
+      />
+      ) : null}
       {extraWarning ? (
         <ThemedText type="small" themeColor="textSecondary">
           {extraWarning}
         </ThemedText>
       ) : null}
       <ThemedText type="small" themeColor="textSecondary">
-        {scoreNote(kind, reason)}
+        {suggested ? 'If you ' + endAnywayLabel(kind).replace(/^(No, |Just )/, '').toLowerCase() + ': ' : ''}
+        {scoreNote(kind, reason, afterRefusal)}
       </ThemedText>
       {message ? <Message>{message}</Message> : null}
       <View style={styles.buttons}>
-        <Button label={busy ? 'Saving…' : copy.confirm} disabled={!canSubmit} onPress={submit} />
+        <Button label={busy ? 'Saving…' : suggested ? endAnywayLabel(kind) : copy.confirm}
+          variant={suggested ? 'secondary' : 'primary'} disabled={!canSubmit} onPress={submit} />
         {!inline ? (
           <Button
             label="Never mind"
             variant="secondary"
             disabled={busy}
-            onPress={() => {
-              setOpen(false);
-              setReason(null);
-              setNote('');
-              setMessage(null);
-            }}
+            onPress={reset}
           />
         ) : null}
       </View>

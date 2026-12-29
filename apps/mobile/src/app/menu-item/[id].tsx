@@ -3,6 +3,12 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
+import {
+  type BookedVisit,
+  BookedVisitWarnings,
+  findVisitsWithDish,
+  visitDay,
+} from '@/components/booked-visit-warnings';
 import { Button } from '@/components/button';
 import { ChipSelect } from '@/components/chip-select';
 import { DatePicker } from '@/components/date-range-picker';
@@ -176,6 +182,10 @@ function ItemForm({ item, tagOptions }: { item: MenuItem | null; tagOptions: str
   /** A newly picked photo, uploaded on save. */
   const [newPhoto, setNewPhoto] = useState<{ uri: string; mimeType: string } | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  /** Booked visits that include this dish, after renaming or removing it (case 18). */
+  const [affected, setAffected] = useState<{ visits: BookedVisit[]; dish: string } | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -243,6 +253,20 @@ function ItemForm({ item, tagOptions }: { item: MenuItem | null; tagOptions: str
         dishId = created.id;
       }
       await saveVariants(dishId, item ? variantsOf(item) : [], hasVariants ? cleaned : []);
+      // Renaming the dish or dropping a variant may mean a booked visit can't get it as
+      // agreed. (Allergy and ingredient edits reach booked visits on their own.)
+      const keptVariants = new Set(cleaned.flatMap((v) => (v.id ? [v.id] : [])));
+      const changed =
+        !!item &&
+        (item.name.trim() !== trimmed || variantsOf(item).some((v) => !keptVariants.has(v.id)));
+      const visits = changed
+        ? await findVisitsWithDish(restaurantId, item!.id, item!.name).catch(() => [])
+        : [];
+      if (visits.length) {
+        setAffected({ visits, dish: item!.name });
+        setBusy(false);
+        return;
+      }
       goBack('/menus');
     } catch (error) {
       setMessage(errorMessage(error));
@@ -254,8 +278,14 @@ function ItemForm({ item, tagOptions }: { item: MenuItem | null; tagOptions: str
     setBusy(true);
     setMessage(null);
     try {
+      const visits = await findVisitsWithDish(restaurantId, item!.id, item!.name).catch(() => []);
       // Photos stay in storage: comp lists and sent offers may still show the same file.
       unwrap(await supabase.from('menu_items').delete().eq('id', item!.id));
+      if (visits.length) {
+        setAffected({ visits, dish: item!.name });
+        setBusy(false);
+        return;
+      }
       goBack('/menus');
     } catch (error) {
       setMessage(errorMessage(error));
@@ -461,6 +491,23 @@ function ItemForm({ item, tagOptions }: { item: MenuItem | null; tagOptions: str
       </View>
 
       {message ? <Message>{message}</Message> : null}
+      {affected ? (
+        <BookedVisitWarnings
+          visits={affected.visits}
+          describe={(v) => `${v.creatorName}'s visit on ${visitDay(v)} includes ${affected.dish}.`}
+          choices={[
+            { label: 'Swap comp items', primary: true, open: { end: 'cant_serve_comp' } },
+            { label: "I'll still serve it for this visit" },
+            {
+              label: "I can't serve it: cancel the visit",
+              open: { end: 'cant_serve_comp', note: `We changed ${affected.dish} on our menu.` },
+            },
+          ]}
+          onDone={() => goBack('/menus')}
+        />
+      ) : null}
+      {affected ? null : (
+      <>
       <Button
         label={busy ? 'Saving…' : item ? 'Save changes' : 'Add to menu'}
         disabled={busy}
@@ -496,6 +543,8 @@ function ItemForm({ item, tagOptions }: { item: MenuItem | null; tagOptions: str
           />
         )
       ) : null}
+      </>
+      )}
     </>
   );
 }

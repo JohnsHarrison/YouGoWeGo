@@ -19,6 +19,7 @@ export function statusLabel(collab: Collab) {
   switch (collab.status) {
     case 'cancelled':
       if (collab.end_reason === 'account_deleted') return 'Cancelled: account deleted';
+      if (collab.end_reason === 'comp_changed') return 'Withdrawn: comp changed';
       if (collab.ended_by === 'creator') return 'Withdrawn by the creator';
       if (collab.ended_by === 'restaurant') {
         return collab.stopped_step === 0 ? 'Withdrawn' : 'Cancelled by the restaurant';

@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -22,6 +23,8 @@ type Review = {
   status: 'open' | 'ruled';
   penalty_to: 'creator' | 'restaurant' | null;
   automatic: boolean;
+  /** The ending came after the other side refused this person's request (0045). */
+  after_refusal: boolean;
   note: string | null;
   ruled_at: string | null;
 };
@@ -93,6 +96,7 @@ export function EndDetails({
             No reason was given.
           </ThemedText>
         ) : null}
+        <DeclineReplyView collab={collab} role={role} creator={creator} />
       </Card>
       <LoadView state={state}>
         {(data) =>
@@ -118,6 +122,45 @@ export function EndDetails({
         }
       </LoadView>
     </Section>
+  );
+}
+
+/** What the creator asked for when declining an offer (case 1, migration 0045). */
+function DeclineReplyView({
+  collab,
+  role,
+  creator,
+}: {
+  collab: Collab;
+  role: UserRole;
+  creator: string;
+}) {
+  const reply = collab.decline_reply;
+  if (!reply) return null;
+  const asked =
+    reply.type === 'dishes'
+      ? `${creator} would rather feature: ${reply.dishes.join(', ')}.`
+      : reply.type === 'dates'
+        ? `${creator} is free ${formatDate(reply.start)} – ${formatDate(reply.end)}.`
+        : reply.type === 'bigger_comp'
+          ? `${creator} asked for a bigger comp (see the note above).`
+          : `${creator} asked for different terms (see the note above).`;
+  return (
+    <>
+      <ThemedText type="smallBold">What they asked for</ThemedText>
+      <ThemedText type="small">{asked}</ThemedText>
+      {role === 'restaurant' ? (
+        <Button
+          label="Send a new offer"
+          onPress={() =>
+            router.push({
+              pathname: '/offer/new',
+              params: { creator: collab.creator_id, from: collab.id },
+            })
+          }
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -219,6 +262,12 @@ function ReviewCard({
         themeColor={review.penalty_to ? undefined : 'textSecondary'}>
         {verdict}
       </ThemedText>
+      {review.after_refusal ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          This ended after the other side said no to a requested change, so an admin decides.
+          See the requests on this collab.
+        </ThemedText>
+      ) : null}
       {review.status === 'ruled' && !review.automatic && review.ruled_at ? (
         <ThemedText type="small" themeColor="textSecondary">
           Decided {formatDate(review.ruled_at.slice(0, 10))}

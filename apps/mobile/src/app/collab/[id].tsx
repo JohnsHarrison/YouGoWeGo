@@ -4,6 +4,7 @@ import { Linking, Platform, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { ChangeRequests } from '@/components/change-requests';
 import { CollabProgress } from '@/components/collab-progress';
 import { CompListView } from '@/components/comp-list-view';
 import { EndCollab } from '@/components/end-collab';
@@ -43,7 +44,7 @@ import {
 import { isWebUrl, openUserLink } from '@/lib/links';
 import { loadNames } from '@/lib/queries';
 import { rpc, supabase } from '@/lib/supabase';
-import type { Collab, ContentTerms, UserRole, Video } from '@/lib/types';
+import type { Collab, CollabRequest, ContentTerms, UserRole, Video } from '@/lib/types';
 import { VIDEO_BUCKET } from '@/lib/video-common';
 import { useAuth } from '@/providers/auth-provider';
 
@@ -59,6 +60,8 @@ type CollabData = {
   avatars: Record<string, AvatarInfo>;
   /** The restaurant's hours: closed days can't be picked for the visit. */
   restaurantHours: WeeklyAvailability;
+  /** Requests for a change, oldest first (migration 0045). */
+  requests: CollabRequest[];
 };
 
 /** One collab, start to finish (PRD 5.5): details, status, and the next action. */
@@ -72,7 +75,7 @@ export default function CollabScreen() {
       await supabase.from('collabs').select('*').eq('id', id).single(),
     ) as Collab;
     const otherId = role === 'creator' ? collab.restaurant_id : collab.creator_id;
-    const [terms, acceptances, videos, names, contact, avatars, hours] = await Promise.all([
+    const [terms, acceptances, videos, names, contact, avatars, hours, requests] = await Promise.all([
       supabase.from('content_terms').select('*').eq('version', collab.terms_version).single(),
       supabase.from('collab_terms_acceptances').select('user_id, accepted_at').eq('collab_id', id),
       supabase.from('videos').select('*').eq('collab_id', id).order('version'),
@@ -84,6 +87,7 @@ export default function CollabScreen() {
         .select('hours')
         .eq('user_id', collab.restaurant_id)
         .maybeSingle(),
+      supabase.from('collab_requests').select('*').eq('collab_id', id).order('created_at'),
     ]);
     return {
       collab,
@@ -94,6 +98,7 @@ export default function CollabScreen() {
       contact: role === 'admin' ? null : unwrap(contact),
       avatars,
       restaurantHours: (unwrap(hours) as { hours: WeeklyAvailability } | null)?.hours ?? {},
+      requests: (unwrap(requests) as CollabRequest[]) ?? [],
     };
   }, [id]);
 
@@ -148,6 +153,8 @@ function CollabDetails({
         role={role}
         reload={reload}
         restaurantHours={data.restaurantHours}
+        requests={data.requests}
+        names={names}
       />
 
       <CollabRating
@@ -214,6 +221,11 @@ function CollabDetails({
           </ThemedText>
           {collab.visit_date ? (
             <ThemedText type="small">Visit: {formatDate(collab.visit_date)}</ThemedText>
+          ) : null}
+          {collab.second_visit_date ? (
+            <ThemedText type="small">
+              Second visit to film again: {formatDate(collab.second_visit_date)}
+            </ThemedText>
           ) : null}
           <ThemedText type="small">
             Video due: {formatDate(collab.delivery_deadline)}
@@ -305,6 +317,9 @@ function VideoRow({
       <ThemedText type="small" themeColor="textSecondary">
         {video.file_name ?? 'video'} · uploaded {formatDate(video.created_at)}
       </ThemedText>
+      {video.creator_note ? (
+        <ThemedText type="small">Creator&apos;s note: “{video.creator_note}”</ThemedText>
+      ) : null}
       {declined ? (
         <ThemedText type="small" themeColor="textSecondary">
           You declined this video and closed the collab, so it isn&apos;t available to you.
@@ -342,13 +357,19 @@ function Actions({
   role,
   reload,
   restaurantHours,
+  requests,
+  names,
 }: {
   collab: Collab;
   terms: ContentTerms;
   role: UserRole;
   reload: () => void;
   restaurantHours: WeeklyAvailability;
+  requests: CollabRequest[];
+  names: Record<string, string>;
 }) {
+  // Opened from a menu or hours warning: start the ending card with this reason picked.
+  const params = useLocalSearchParams<{ end?: string; note?: string }>();
   const today = todayIso();
   const closed = (day: string) => !isOpenOn(restaurantHours, day);
   const closedNote = describeAvailability(restaurantHours).length ? (
@@ -393,6 +414,22 @@ function Actions({
   const isRestaurant = role === 'restaurant';
   const overdue = collab.delivery_deadline < today;
   const content: ReactNode[] = [];
+  const mySide = isCreator ? 'creator' : 'restaurant';
+  // The other side refused this side's request: any penalty for ending is the admins' call.
+  const afterRefusal = requests.some((r) => r.from_side === mySide && r.status === 'declined');
+  const endProps = { restaurantHours, afterRefusal, onEnded: reload };
+
+  content.push(
+    <ChangeRequests
+      key="requests"
+      collab={collab}
+      role={role}
+      requests={requests}
+      names={names}
+      restaurantHours={restaurantHours}
+      reload={reload}
+    />,
+  );
 
   if (collab.status === 'offered' && isCreator) {
     content.push(
@@ -453,13 +490,13 @@ function Actions({
           }
         />
       </Card>,
-      <EndCollab key="decline" collab={collab} kind="decline_offer" onEnded={reload} />,
+      <EndCollab key="decline" collab={collab} kind="decline_offer" {...endProps} />,
     );
   }
 
   if (collab.status === 'offered' && isRestaurant) {
     content.push(
-      <EndCollab key="withdraw" collab={collab} kind="withdraw_offer" onEnded={reload} />,
+      <EndCollab key="withdraw" collab={collab} kind="withdraw_offer" {...endProps} />,
     );
   }
 
@@ -542,7 +579,10 @@ function Actions({
           key="cancel"
           collab={collab}
           kind={isCreator ? 'creator_before_visit' : 'restaurant_before_visit'}
-          onEnded={reload}
+          {...endProps}
+          initialReason={isRestaurant ? (params.end ?? null) : null}
+          initialNote={isRestaurant ? (params.note ?? '') : ''}
+          startOpen={isRestaurant && !!params.end}
         />,
       );
     }
@@ -551,7 +591,7 @@ function Actions({
   if ((collab.status === 'visited' || collab.status === 'revision_requested') && isCreator) {
     content.push(
       <VideoUpload key="upload" collabId={collab.id} onDelivered={reload} />,
-      <EndCollab key="withdraw" collab={collab} kind="creator_after_visit" onEnded={reload} />,
+      <EndCollab key="withdraw" collab={collab} kind="creator_after_visit" {...endProps} />,
     );
   }
 
@@ -587,13 +627,16 @@ function Actions({
 
   if (collab.status === 'delivered' && isRestaurant) {
     const canRevise = collab.revision_count === 0;
+    const finalVersion = collab.revision_count >= 2;
     content.push(
       <Card key="review">
         <ThemedText type="smallBold">Review the video</ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
           {canRevise
             ? 'Watch it below. Approve it, or request one revision with a note.'
-            : 'This is the revised video. Approve it, or decline and close the collab.'}
+            : finalVersion
+              ? 'This is the final version. Approve it, or decline and close the collab.'
+              : 'This is the revised video. Approve it, or decline it: then give one more chance or close the collab.'}
         </ThemedText>
         {collab.delivered_at ? (
           <ThemedText type="small" themeColor="textSecondary">
@@ -626,7 +669,7 @@ function Actions({
             collab={collab}
             kind="close"
             inline
-            onEnded={reload}
+            {...endProps}
             extraWarning="Declining closes the collab: you won't be able to watch, download or showcase the video."
           />
         )}

@@ -170,6 +170,8 @@ export type Collab = {
   creator_id: string;
   tier: number;
   status: CollabStatus;
+  /** The comp list it was sent from (the restaurant's); null if that list was deleted. */
+  comp_menu_id: string | null;
   comp_menu_name: string;
   comp_notes: string | null;
   /** Copied from the comp list when the offer was sent. Older offers lack the details. */
@@ -195,6 +197,10 @@ export type Collab = {
   stopped_step: number | null;
   /** Ended with nobody at fault: a grey bar instead of red. */
   no_fault: boolean;
+  /** What the creator would rather have, sent with a declined offer (migration 0045). */
+  decline_reply: DeclineReply | null;
+  /** A second visit to film again, agreed after the first (migration 0045). */
+  second_visit_date: string | null;
   creator_post_url: string | null;
   offered_at: string;
   accepted_at: string | null;
@@ -216,9 +222,48 @@ export type Video = {
   expires_at: string;
   /** Set once the file has been deleted. The row stays as history. */
   deleted_at: string | null;
+  /** The creator's note with this version, e.g. what they couldn't change (0045). */
+  creator_note: string | null;
+};
+
+export type DeclineReply =
+  | { type: 'dishes'; dishes: string[] }
+  | { type: 'bigger_comp' }
+  | { type: 'dates'; start: string; end: string }
+  | { type: 'terms' };
+
+export type CollabRequestKind =
+  | 'new_dates'
+  | 'propose_dates'
+  | 'more_time'
+  | 'film_again'
+  | 'swap_comp';
+
+/** One side asking the other for a change instead of ending the collab (0045). */
+export type CollabRequest = {
+  id: string;
+  collab_id: string;
+  kind: CollabRequestKind;
+  from_side: 'creator' | 'restaurant';
+  status: 'pending' | 'accepted' | 'declined' | 'withdrawn';
+  reason: string | null;
+  note: string | null;
+  proposed_date: string | null;
+  proposed_start: string | null;
+  proposed_end: string | null;
+  proposed_deadline: string | null;
+  comp_menu_name: string | null;
+  comp_notes: string | null;
+  comp_items: CompItemSnapshot[] | null;
+  comp_total_cents: number | null;
+  created_at: string;
+  answered_at: string | null;
+  acknowledged_at: string | null;
 };
 
 export type CompItemSnapshot = {
+  /** The menu dish it came from (0045); missing on older offers. */
+  menu_item_id?: string | null;
   name: string;
   /** The variant's label, e.g. "Large" (0039); missing for dishes without variants. */
   variant?: string | null;

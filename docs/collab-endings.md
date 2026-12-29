@@ -735,15 +735,14 @@ When a restaurant wants to change the dishes in a booked collab (case 5 reason 2
 - **Case 7 (partly):** the restaurant can report a no-show, which takes 0.5 off the creator.
 - **Building blocks used by the plan:** the creator can move their visit day within the window; creators have the Accepting offers switch; restaurants have a monthly budget; the tracker shows red for collabs that stopped early.
 
-**Live, but needs changing:**
-- **Case 11:** add the **Give one more chance** option.
-- **Case 12:** it currently takes 0.5 off the restaurant for an automatic approval. This penalty needs removing.
-- **Case 14:** collabs cancelled by an account deletion don't show a reason yet, and the "Finish or cancel these first?" step doesn't exist yet.
-- **Cases 7 and 9:** add the reschedule step, disputes, reminders and the extension prompt.
-- **Cases 4 and 5:** either side can cancel a booked visit today, but without a reason and without any penalty review.
+**Live, but still to finish:**
+- **Case 14:** the "Finish or cancel these first?" step before deleting an account (stage 4).
+- **Cases 7 and 9:** the no-show reschedule step, disputes, and the due and overdue reminders (stages 3 and 4).
 
-**Still to build, in four stages:**
-1. Reasons, notes, safety messages and admin rulings for cases 1–5, 8, 13, 15 and 16, plus the grey and red tracker colors.
-2. Suggested solutions: propose or ask for new dates, ask for more time, swap comp items with the creator review, give one more chance, film again, edit and resend, the offer replies in case 1, the inline budget field (cases 2 and 5), and the hours, dish and allergy warnings (cases 6 and 18).
+**Built in stages 1 and 2:**
+1. Reasons, notes, safety messages and admin reviews for cases 1, 2, 4, 5, 8 and 11, the grey and red tracker colors, and removing the auto-approval penalty (case 12).
+2. Suggested solutions: moving the visit, asking for or proposing new dates, asking for more time, filming again, swapping comp items with the creator review (Part 4), give one more chance, edit and resend, the offer replies in case 1 (including turning off Accepting offers), the inline budget field (cases 2 and 5), deliver what I can, and the hours, dish and allergy warnings (cases 6 and 18). A refused request sends any later ending to the admins.
+
+**Still to build:**
 3. Cancel by agreement, the no-show reschedule step and disputes, and declining waiting offers (cases 1 and 17).
 4. Reminders (offer expiring, video due or overdue, review deadline) and the admin suspend, warn and cancel tools.

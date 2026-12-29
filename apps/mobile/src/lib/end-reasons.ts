@@ -118,7 +118,10 @@ export function safetyPrompt(kind: EndKind) {
 }
 
 /** What ending this way does to the trust score, shown before confirming. */
-export function scoreNote(kind: EndKind, reason: string | null) {
+export function scoreNote(kind: EndKind, reason: string | null, afterRefusal = false) {
+  if (afterRefusal && kind !== 'decline_offer' && kind !== 'withdraw_offer' && kind !== 'close') {
+    return 'They said no to your request, so an admin will decide whether ending it affects anyone’s trust score.';
+  }
   switch (kind) {
     case 'decline_offer':
     case 'withdraw_offer':
@@ -137,6 +140,7 @@ export function scoreNote(kind: EndKind, reason: string | null) {
 
 const EXTRA_LABELS: Record<string, string> = {
   account_deleted: 'The account was deleted',
+  comp_changed: 'The restaurant changed the comp',
 };
 
 /** The label for any reason code, from any list. */
