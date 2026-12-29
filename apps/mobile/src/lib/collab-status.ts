@@ -27,7 +27,7 @@ export function statusLabel(collab: Collab) {
     case 'expired':
       return collab.accepted_at ? 'Expired: no video delivered' : 'Offer expired';
     default:
-      return statusLabel(collab);
+      return STATUS_LABELS[collab.status];
   }
 }
 
