@@ -34,7 +34,7 @@ export function AdminHome() {
   const signedInAs = profile?.display_name?.trim() || session?.user.email || 'Unknown';
 
   const { state, reload } = useLoad(async () => {
-    const [accounts, collabs, reviews, overBudgetRows] = await Promise.all([
+    const [accounts, collabs, reviews, overBudgetRows, rulingRows] = await Promise.all([
       supabase
         .from('profiles')
         .select('id, role, approval_status, display_name, review_note, submitted_at, reviewed_at')
@@ -54,7 +54,10 @@ export function AdminHome() {
         .not('over_budget_cents', 'is', null)
         .order('created_at', { ascending: false })
         .limit(50),
+      // Closed collabs an admin has already ruled on (0043).
+      supabase.from('close_rulings').select('collab_id'),
     ]);
+    const ruled = new Set((unwrap(rulingRows) as { collab_id: string }[]).map((r) => r.collab_id));
     const rows = unwrap(accounts) as AccountRow[];
 
     // Newest first, so the first approval seen per account is its latest.
@@ -74,17 +77,20 @@ export function AdminHome() {
       ),
     ]);
     const overBudget = unwrap(overBudgetRows) as OverBudgetRow[];
-    return { accounts: rows, collabs, names, approvals, reviewerNames, overBudget };
+    return { accounts: rows, collabs, names, approvals, reviewerNames, overBudget, ruled };
   });
 
   return (
     <Screen title="Admin" subtitle={`Signed in as ${signedInAs}`}>
       <LoadView state={state}>
-        {({ accounts, collabs, names, approvals, reviewerNames, overBudget }) => {
+        {({ accounts, collabs, names, approvals, reviewerNames, overBudget, ruled }) => {
           const pending = accounts.filter((a) => a.approval_status === 'pending');
           const approved = accounts.filter((a) => a.approval_status === 'approved');
           // Collabs that ended badly, for follow-up.
           const flagged = collabs.filter((c) => ['no_show', 'closed', 'expired'].includes(c.status));
+          // Closes still waiting for a fair/unfair ruling, listed first.
+          const toRule = flagged.filter((c) => c.status === 'closed' && !ruled.has(c.id));
+          const otherFlagged = flagged.filter((c) => !toRule.includes(c));
           const collabById = new Map(collabs.map((c) => [c.id, c]));
 
           return (
@@ -142,9 +148,26 @@ export function AdminHome() {
                 onPaired={reload}
               />
 
-              {flagged.length ? (
+              {toRule.length ? (
+                <Section title={`Closes to rule on (${toRule.length})`}>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    The restaurant declined the revised video. Open each one, watch both versions
+                    and rule whether closing was fair.
+                  </ThemedText>
+                  {toRule.map((c) => (
+                    <CollabCard
+                      key={c.id}
+                      collab={c}
+                      role="admin"
+                      otherName={`${names[c.restaurant_id]} × ${names[c.creator_id]}`}
+                    />
+                  ))}
+                </Section>
+              ) : null}
+
+              {otherFlagged.length ? (
                 <Section title="Needs a look">
-                  {flagged.map((c) => (
+                  {otherFlagged.map((c) => (
                     <CollabCard
                       key={c.id}
                       collab={c}

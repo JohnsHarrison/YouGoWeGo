@@ -10,7 +10,7 @@ export const STATUS_LABELS: Record<CollabStatus, string> = {
   delivered: 'Video delivered',
   revision_requested: 'Revision requested',
   approved: 'Approved',
-  closed: 'Closed',
+  closed: 'Closed: no final video agreed',
   expired: 'Expired',
 };
 

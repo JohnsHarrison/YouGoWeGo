@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { BudgetBar } from '@/components/budget-bar';
@@ -120,6 +120,21 @@ function OfferForm({
     const last = end ?? start;
     if (last && (!deadline || deadline <= last)) setDeadline(addDays(end ?? last, 7));
   }
+  // A comp list made from this screen (it opens the builder on top, then comes back here
+  // and reloads) is picked as soon as it shows up.
+  const knownMenus = useRef(new Set(menus.map((m) => m.id)));
+  useEffect(() => {
+    const added = menus.filter((m) => !knownMenus.current.has(m.id));
+    for (const m of menus) knownMenus.current.add(m.id);
+    if (added.length) {
+      setMenuId(added[added.length - 1].id);
+      setOverBudget(null);
+    }
+  }, [menus]);
+  function newCompList() {
+    router.push({ pathname: '/menu/[id]', params: { id: 'new' } });
+  }
+
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -131,7 +146,7 @@ function OfferForm({
           Build a comp list first, from the dishes on your Menu, so you control exactly what this
           collab costs.
         </Message>
-        <Button label="Build a comp list" onPress={() => router.replace('/menu/new')} />
+        <Button label="Build a comp list" onPress={newCompList} />
       </>
     );
   }
@@ -195,6 +210,7 @@ function OfferForm({
             setOverBudget(null);
           }}
         />
+        <Button label="+ Make a new comp list" variant="secondary" onPress={newCompList} />
         {menu && totals ? (
           <>
             <MenuItemGrid

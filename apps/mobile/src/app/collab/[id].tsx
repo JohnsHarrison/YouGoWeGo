@@ -4,6 +4,8 @@ import { Linking, Platform, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { ChipSelect } from '@/components/chip-select';
+import { CloseDetails } from '@/components/close-details';
 import { CollabProgress } from '@/components/collab-progress';
 import { CompListView } from '@/components/comp-list-view';
 import { LoadView } from '@/components/load-view';
@@ -28,6 +30,7 @@ import {
   type WeeklyAvailability,
 } from '@/lib/availability';
 import { type AvatarInfo, loadAvatars } from '@/lib/avatar';
+import { CLOSE_REASONS, CLOSE_SCORE_NOTE, type CloseReason } from '@/lib/close-reasons';
 import { collabSummary } from '@/lib/collab-summary';
 import {
   addDays,
@@ -175,18 +178,17 @@ function CollabDetails({
           </Card>
         </Section>
       ) : null}
-      {collab.close_reason ? (
-        <Section title="Closed because">
-          <Card>
-            <ThemedText type="small">{collab.close_reason}</ThemedText>
-          </Card>
-        </Section>
-      ) : null}
+      <CloseDetails collab={collab} role={role} names={names} />
 
       {videos.length ? (
         <Section title="Videos">
           {videos.map((v) => (
-            <VideoRow key={v.id} video={v} role={role} />
+            <VideoRow
+              key={v.id}
+              video={v}
+              role={role}
+              declined={role === 'restaurant' && collab.status === 'closed'}
+            />
           ))}
           {collab.status === 'delivered' && role === 'creator' ? (
             <VideoUpload collabId={collab.id} onDelivered={reload} replacing />
@@ -256,7 +258,16 @@ function CollabDetails({
   );
 }
 
-function VideoRow({ video, role }: { video: Video; role: UserRole }) {
+function VideoRow({
+  video,
+  role,
+  declined,
+}: {
+  video: Video;
+  role: UserRole;
+  /** The restaurant declined it and closed the collab: the files stay with the creator. */
+  declined: boolean;
+}) {
   const [message, setMessage] = useState<string | null>(null);
   // Everyone watches in the page. The restaurant (and admins) can also download; the
   // creator already has the original.
@@ -290,7 +301,11 @@ function VideoRow({ video, role }: { video: Video; role: UserRole }) {
       <ThemedText type="small" themeColor="textSecondary">
         {video.file_name ?? 'video'} · uploaded {formatDate(video.created_at)}
       </ThemedText>
-      {expired ? (
+      {declined ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          You declined this video and closed the collab, so it isn&apos;t available to you.
+        </ThemedText>
+      ) : expired ? (
         <ThemedText type="small" themeColor="textSecondary">
           Deleted {formatDate(video.deleted_at ?? video.expires_at)}. Videos are kept for 30
           days after delivery.
@@ -347,6 +362,7 @@ function Actions({
   const [newVisitDate, setNewVisitDate] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [note, setNote] = useState('');
+  const [closeReason, setCloseReason] = useState<CloseReason | null>(null);
   const [newDeadline, setNewDeadline] = useState(
     formatDate(addDays(collab.delivery_deadline, 7)),
   );
@@ -596,20 +612,61 @@ function Actions({
           disabled={busy}
           onPress={() => act('review_video', { decision: 'approve' })}
         />
-        <TextField
-          placeholder={canRevise ? 'What should change?' : 'Why are you declining? (shared with the admin)'}
-          multiline
-          value={note}
-          onChangeText={setNote}
-        />
-        <Button
-          label={canRevise ? 'Request revision' : 'Decline and close'}
-          variant="secondary"
-          disabled={busy || !note.trim()}
-          onPress={() =>
-            act('review_video', { decision: canRevise ? 'revise' : 'close', note: note.trim() })
-          }
-        />
+        {canRevise ? (
+          <>
+            <TextField
+              placeholder="What should change?"
+              multiline
+              value={note}
+              onChangeText={setNote}
+            />
+            <Button
+              label="Request revision"
+              variant="secondary"
+              disabled={busy || !note.trim()}
+              onPress={() => act('review_video', { decision: 'revise', note: note.trim() })}
+            />
+          </>
+        ) : (
+          <>
+            <ThemedText type="smallBold">Declining? Pick why</ThemedText>
+            <ChipSelect
+              options={CLOSE_REASONS.map((r) => r.label)}
+              selected={closeReason ? [CLOSE_REASONS.find((r) => r.code === closeReason)!.label] : []}
+              onChange={(next) => {
+                const current = CLOSE_REASONS.find((r) => r.code === closeReason)?.label;
+                const picked = next.find((n) => n !== current);
+                setCloseReason(CLOSE_REASONS.find((r) => r.label === picked)?.code ?? null);
+              }}
+            />
+            <TextField
+              placeholder={
+                closeReason === 'other'
+                  ? 'Say why (required, shared with the creator and admins)'
+                  : 'Add details (optional, shared with the creator and admins)'
+              }
+              multiline
+              value={note}
+              onChangeText={setNote}
+            />
+            <ThemedText type="small" themeColor="textSecondary">
+              Declining closes the collab: you won&apos;t be able to watch, download or showcase
+              the video. {CLOSE_SCORE_NOTE}
+            </ThemedText>
+            <Button
+              label="Decline and close"
+              variant="secondary"
+              disabled={busy || !closeReason || (closeReason === 'other' && !note.trim())}
+              onPress={() =>
+                act('review_video', {
+                  decision: 'close',
+                  reason: closeReason,
+                  note: note.trim() || null,
+                })
+              }
+            />
+          </>
+        )}
       </Card>,
     );
   }

@@ -185,7 +185,10 @@ export type Collab = {
   collab_terms: string | null;
   revision_count: number;
   revision_note: string | null;
+  /** The restaurant's optional note when it closed the collab. */
   close_reason: string | null;
+  /** Why it closed, from CLOSE_REASONS (migration 0043). */
+  close_reason_code: string | null;
   creator_post_url: string | null;
   offered_at: string;
   accepted_at: string | null;

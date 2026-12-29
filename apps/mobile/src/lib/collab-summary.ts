@@ -95,9 +95,9 @@ export function collabSummary(collab: Collab, role: UserRole, names: Record<stri
 
     case 'closed':
       return pick(
-        `This collab with ${c} was closed.`,
-        `This collab with ${r} was closed.`,
-        `The collab between ${r} and ${c} was closed.`,
+        `You declined the revised video, so this collab is closed. The video won't be added to your account and can't go in your Showcase.`,
+        `${r} didn't approve your revised video, so this collab is closed. They can't download or use the video.`,
+        `${r} closed this collab after declining ${c}'s revised video.`,
       );
 
     case 'expired':

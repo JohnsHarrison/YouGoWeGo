@@ -15,7 +15,16 @@ import { addDays, formatDate, todayIso } from '@/lib/collab-status';
 import { rpc, supabase } from '@/lib/supabase';
 import type { Collab, CollabStatus, UserRole } from '@/lib/types';
 
-type Score = { average: number | null; ratings: number; missed: number; score: number | null };
+type Score = {
+  average: number | null;
+  ratings: number;
+  missed: number;
+  /** Closes an admin ruled against them (migration 0043). */
+  close_penalties: number;
+  /** Restaurants: closes past the first among their last 5 finished collabs. */
+  extra_closes: number;
+  score: number | null;
+};
 
 /** Collabs that ended with a visit (or a missed one) can be rated. */
 const RATABLE: CollabStatus[] = ['approved', 'closed', 'expired', 'no_show'];
@@ -84,7 +93,16 @@ export async function loadScores(userIds: string[]) {
 export function ScoreSummary({ userId }: { userId: string }) {
   const { state } = useLoad(async () => {
     const rows = (await rpc('user_score', { target: userId })) as Score[] | null;
-    return rows?.[0] ?? { average: null, ratings: 0, missed: 0, score: null };
+    return (
+      rows?.[0] ?? {
+        average: null,
+        ratings: 0,
+        missed: 0,
+        close_penalties: 0,
+        extra_closes: 0,
+        score: null,
+      }
+    );
   }, [userId]);
 
   return (
@@ -103,10 +121,19 @@ export function ScoreSummary({ userId }: { userId: string }) {
               {plural(s.ratings, 'rating')}
               {s.average !== null ? ` (average ${Number(s.average).toFixed(1)})` : ''} ·{' '}
               {plural(s.missed, 'missed deadline')}
+              {s.close_penalties > 0 ? ` · ${plural(s.close_penalties, 'close')} ruled against` : ''}
+              {s.extra_closes > 0 ? ` · ${plural(s.extra_closes, 'extra recent close')}` : ''}
             </ThemedText>
-            {s.missed > 0 ? (
+            {s.missed > 0 || s.close_penalties > 0 ? (
               <ThemedText type="small" themeColor="textSecondary">
-                Each missed deadline takes 0.5 off the score.
+                Each missed deadline, and each closed collab an admin ruled against you, takes 0.5
+                off the score.
+              </ThemedText>
+            ) : null}
+            {s.extra_closes > 0 ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                You closed {s.extra_closes + 1} of your last 5 finished collabs. Each close after
+                the first takes 0.25 off the score.
               </ThemedText>
             ) : null}
           </Card>

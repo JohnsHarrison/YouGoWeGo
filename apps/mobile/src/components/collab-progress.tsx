@@ -31,7 +31,7 @@ type Party = 'creator' | 'restaurant';
 
 /**
  * Where a collab is: the step it's on, whose turn it is, and whether it finished, stopped
- * early (declined, cancelled, no-show, expired) or is still going.
+ * early (declined, cancelled, no-show, expired, closed) or is still going.
  */
 function progressOf(collab: Collab): {
   step: number;
@@ -54,8 +54,10 @@ function progressOf(collab: Collab): {
     case 'delivered':
       return { step: 3, turn: 'restaurant', outcome: 'active' };
     case 'approved':
-    case 'closed':
       return { step: 4, turn: null, outcome: 'done' };
+    // The restaurant declined the revised video: they never agreed on a final one.
+    case 'closed':
+      return { step: 3, turn: null, outcome: 'stopped' };
     case 'declined':
       return { step: 0, turn: null, outcome: 'stopped' };
     case 'cancelled':
@@ -103,7 +105,9 @@ export function CollabProgress({
     outcome === 'done'
       ? 'Collab complete.'
       : outcome === 'stopped'
-        ? `Stopped at ${STEPS[step]}.`
+        ? collab.status === 'closed'
+          ? 'Stopped at Review: no final video was agreed.'
+          : `Stopped at ${STEPS[step]}.`
         : `Step ${step + 1} of ${STEPS.length}, ${STEPS[step]}${turnId ? `: ${names[turnId]}'s turn` : ''}.`;
 
   return (
